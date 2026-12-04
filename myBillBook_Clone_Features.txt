@@ -1,0 +1,150 @@
+=============================================================
+             myBillBook Clone - Comprehensive Features List
+=============================================================
+
+This document outlines the complete A-Z features, functionalities, widgets, and navigation required to build a full clone of the myBillBook web dashboard, INCLUDING custom enhancements requested over the original app.
+
+**It will be a resposnsive web application, so it will work on mobile, tablet and desktop.**
+
+-------------------------------------------------------------
+1. GLOBAL LAYOUT & NAVIGATION (SIDEBAR)
+-------------------------------------------------------------
+The sidebar is the primary navigation hub. The clone must include the following modules:
+
+• Dashboard: The main overview landing page.
+• Parties: Management of customers and suppliers.
+• Items (Enhanced): Inventory, products, and services management with deep category nesting.
+• Sales: Sales invoices, quotations, delivery challans, and returns.
+• Purchases: Purchase orders, purchase bills, and purchase returns.
+• Expenses: Tracking business expenses and overheads.
+• Cash & Bank: Cash in hand, bank accounts tracking, cheques, and transfers.
+• Reports (Enhanced): Extensive reporting (Sales, GSTR1, P&L, etc.) with advanced filters.
+• Accounting Solutions: Advanced accounting and ledger management.
+• Business Tools: Utilities for business operations.
+• Online Orders: Management of e-commerce/online storefront orders.
+• POS Billing: Point of Sale interface for fast retail billing.
+• Staff Attendance & Payroll (Enhanced): Employee tracking, attendance with geo-location, and precise payroll.
+• SMS Marketing: Promotional SMS campaigns and customer outreach.
+• Automated Bills: Recurring invoices and automated payment reminders.
+• E-Invoicing: GST compliant electronic invoicing integration.
+• Settings & User Management (Enhanced): App preferences, GST details, unlimited users, role-based access control.
+
+-------------------------------------------------------------
+2. TOP HEADER (UTILITIES & ACTIONS)
+-------------------------------------------------------------
+• Global Search Bar (Universal Search):
+   - Placeholder hints cycle through: "Search anything", "Search 'Create Invoice'", "Search 'Create Item'".
+   - Functions as a quick command palette (Ctrl/Cmd + K style).
+• Announcements Widget: Important alerts and updates from the platform.
+• Share a Suggestion: Feedback form for the user to report issues/ideas.
+• Chat Support: Intercom/chatbot integration for customer service.
+• Download Desktop App: Link/prompt to download the native application.
+• Refer a Friend: Referral program dashboard/link.
+• Profile/Company Dropdown: Switch businesses, manage account, sign out.
+
+-------------------------------------------------------------
+3. MAIN DASHBOARD WIDGETS
+-------------------------------------------------------------
+• Business Overview (Quick Stats Cards):
+   - To Collect (Accounts Receivable)
+   - To Pay (Accounts Payable)
+   - Total Cash + Bank Balance
+   - Stock Value / Net Worth 
+
+• Sales Overview Chart & Advanced Performance Filters (Custom Enhancement):
+   - "Last 7 days sales" line/bar chart visualization.
+   - Comprehensive Date Filters to track business growth/downgrade: Daily, Weekly, Monthly, Quarterly, Last 3 Months, Last 6 Months, Last 90 Days, Last 180 Days, Last 1 Year, etc.
+
+• Today's Checklist:
+   - Daily actionable tasks (e.g., pending payments, low stock alerts).
+
+• Quick Actions (Buttons):
+   - "Create Sales Invoice" (Primary CTA)
+   - "Create Purchase"
+   - "Add Item"
+
+• Latest Transactions Table:
+   - A data grid displaying the most recent business activities.
+   - Columns: DATE | TXN NO | PARTY NAME | TYPE | AMOUNT | STATUS.
+   - Contains a "See All Transactions" link redirecting to the reports/ledgers.
+
+• Invoices Made Metric:
+   - Shows total count or volume of invoices generated daily/weekly.
+
+-------------------------------------------------------------
+4. CUSTOM ENHANCEMENTS OVER MYBILLBOOK
+-------------------------------------------------------------
+These are specific features requested to overcome the limitations of the original myBillBook app:
+
+• Deep Item Categorization:
+   - Nested Hierarchy: Category -> Subcategory -> Item Code (or 3rd level category).
+   - Allows specific assignment of item codes to products.
+   - Advanced Filtering: Ability to filter business stocks, sales, profits, and losses by these specific categories, subcategories, and item codes.
+
+• Unlimited User Management & Role Hierarchy:
+   - No limitations on the number of staff/users added (unlike the original app's 2-3 user limit).
+   - Roles include: Salesman, Partner, Stock Manager, etc.
+   - Multi-level Admin System: Implementation of "Super Admin" and "Admin" roles, where the Super Admin has full control over Admins and other staff.
+
+• Advanced Customer Insights (Top Performers):
+   - Reports and Dashboard widgets showing:
+     - Top Customers by Maximum Profit (Monthly/Custom Date Range).
+     - Top Customers by Maximum Sales (Monthly/Custom Date Range).
+
+• Extensive Date Range Filters:
+   - Available across Sales, Profit/Loss, and Dashboard charts.
+   - Presets for: Daily, Weekly, Monthly, Quarterly, Last 90 Days, Last 180 Days, Last 3 Months, Last 6 Months, Last 1 Year.
+   - Crucial for tracking long-term business performance and growth trends.
+
+• Hot Selling Items & Dead Stock Analysis:
+   - Identify "Hot Selling Items" (most sold products) with custom filters (Last 7 days, 15 days, 1 month, 3 months, 6 months, 1 year).
+   - Identify "Dead Stock" or "Slow Moving Items" (products not sold for 6 months, 1 year, 2 years) to optimize purchasing and inventory management.
+
+• Payment Mode Breakdown Reports (Cash vs. Online):
+   - Accurately track and display aggregated summaries of payments received via Cash vs. Online.
+   - View end-of-day or custom timeframe (monthly, weekly, last 15 days) totals for each payment method separately, rather than just a single combined total.
+
+• Geo-Location Based Attendance & Advanced Payroll:
+   - Staff Attendance requires Geo-Location validation (staff can only log in/mark attendance if they are physically at the designated business location).
+   - Accurate tracking of login/logout times, total working hours per month, and days off.
+   - Seamless integration with the Payroll system for accurate payouts based on exact hours worked.
+
+• Customer Loyalty & Cashback Program:
+   - Reward customers with points or cashback for every purchase.
+   - Customers can redeem/withdraw these points on their next purchase, encouraging repeat visits and increasing retention.
+
+• Customer Categorization & Custom Pricing:
+   - Tag customers by types: VIP, Regular, Investor, One-time buyer, etc.
+   - Apply specific custom pricing, discounts, and offers based on the customer's tag (e.g., special rates for VIPs).
+   - Dedicated reporting to track profit margins and sales segmented by customer categories (e.g., Profit from VIPs vs. Regulars).
+
+• Quick-View Purchase Notes:
+   - Add a "Note" or "Summary" field to Purchase Bills/Invoices (e.g., "Accessories, Glasses, Covers").
+   - Display this note on the main Purchases list view so admins can instantly know what items are in the invoice without opening it.
+
+• Role-Based Purchase Price Masking & Dummy Pricing:
+   - Real Purchase Price is strictly visible only to Super Admin and Admin roles.
+   - For other roles (Salesman, Stock Manager), the exact purchase price is masked (e.g., `***` or `XXX`).
+   - "Dummy" or "Approximate" Purchase Price feature: Allow admins to optionally show an approximate base price to salesmen so they have a margin idea for bargaining/giving discounts, without revealing the exact real cost.
+
+-------------------------------------------------------------
+5. ADDITIONAL FUNCTIONALITIES & UX FEATURES
+-------------------------------------------------------------
+• Keyboard Shortcuts Panel:
+   - "Press ALT to open or close the shortcuts panel".
+   - Global hotkeys (e.g., Alt + S for Sales, Alt + I for Items).
+
+• Offline/Network State Indicator:
+   - "Internet disconnected. Please check your internet connection and try again." toast/banner if the app loses connection (Progressive Web App features).
+
+• Pagination & Tables:
+   - Data tables use standard pagination ("Previous", "Next") and allow choosing rows per page.
+
+• Print & Share Capabilities:
+   - Thermal/A4 print options, WhatsApp sharing, PDF downloads on all invoices.
+
+* There will be an external website open button in this software which on open will show an interface where all the products of the stores will be listed with all the details, like stock, description, etc.
+
+=============================================================
+                         END OF FILE
+=============================================================
