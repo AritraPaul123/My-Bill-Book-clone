@@ -1,6 +1,7 @@
 "use server"
 
 import crypto from "crypto"
+import { revalidatePath } from "next/cache"
 import { createClient } from "@/lib/supabase/server"
 import { ROLE_GROUPS, verifyServerOrgRole } from "@/lib/security/rbac-guard"
 import type { UserRole } from "@/components/layout/layout-store"
@@ -9,6 +10,7 @@ import type {
   BackupSnapshot,
   BackupTriggerType,
   SoftDeletableTable,
+  SoftDeletedRecord,
 } from "../types"
 
 function isUuid(id: string): boolean {
@@ -20,6 +22,264 @@ async function requireAdminForBackup(orgId: string, callerRole: UserRole, action
     demoRole: callerRole,
     actionLabel,
   })
+}
+
+function revalidateModuleRoutes(table?: SoftDeletableTable) {
+  const routeMap: Record<SoftDeletableTable, string> = {
+    items: "/items",
+    categories: "/items",
+    parties: "/parties",
+    invoices: "/sales",
+    purchase_bills: "/purchases",
+    expenses: "/expenses",
+    automated_bills: "/automated-bills",
+    cheques: "/cash-bank",
+    staff_invitations: "/settings",
+  }
+  if (table && routeMap[table]) {
+    revalidatePath(routeMap[table])
+  } else {
+    Object.values(routeMap).forEach((p) => revalidatePath(p))
+  }
+  revalidatePath("/settings")
+}
+
+/**
+ * Fetch all live soft-deleted records across every module for an organization.
+ * Uses `get_recycle_bin_records` RPC with automatic multi-table fallback so recovery
+ * works immediately even before migration 021 is applied to a remote Supabase project.
+ */
+export async function getRecycleBinRecordsAction(payload: {
+  orgId: string
+  callerRole: UserRole
+}): Promise<{
+  success: boolean
+  isLiveDb: boolean
+  records: SoftDeletedRecord[]
+  error?: string
+}> {
+  const authCheck = await requireAdminForBackup(
+    payload.orgId,
+    payload.callerRole,
+    "view deleted records in Recycle Bin"
+  )
+  if (!authCheck.allowed) {
+    return {
+      success: false,
+      isLiveDb: isUuid(payload.orgId),
+      records: [],
+      error: authCheck.error,
+    }
+  }
+
+  if (!isUuid(payload.orgId)) {
+    return { success: true, isLiveDb: false, records: [] }
+  }
+
+  try {
+    const supabase = await createClient()
+
+    // 1. Try unified Postgres RPC from migration 021
+    const { data: rpcData, error: rpcErr } = await supabase.rpc("get_recycle_bin_records", {
+      p_org_id: payload.orgId,
+    })
+
+    if (!rpcErr && Array.isArray(rpcData)) {
+      return {
+        success: true,
+        isLiveDb: true,
+        records: rpcData as SoftDeletedRecord[],
+      }
+    }
+
+    // 2. Fallback: query soft-deleted rows directly across all tables
+    const [
+      itemsRes,
+      catsRes,
+      partiesRes,
+      invRes,
+      pbRes,
+      expRes,
+      abRes,
+      chqRes,
+      staffRes,
+    ] = await Promise.all([
+      supabase
+        .from("items")
+        .select("id, org_id, item_code, name, current_stock, unit, sale_price, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+      supabase
+        .from("categories")
+        .select("id, org_id, name, code, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+      supabase
+        .from("parties")
+        .select("id, org_id, name, type, current_balance, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+      supabase
+        .from("invoices")
+        .select("id, org_id, invoice_no, total_amount, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+      supabase
+        .from("purchase_bills")
+        .select("id, org_id, bill_no, total_amount, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+      supabase
+        .from("expenses")
+        .select("id, org_id, expense_no, description, category, total_amount, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+      supabase
+        .from("automated_bills")
+        .select("id, org_id, name, frequency, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+      supabase
+        .from("cheques")
+        .select("id, org_id, cheque_no, party_name, amount, direction, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+      supabase
+        .from("staff_invitations")
+        .select("id, org_id, full_name, email, role, deleted_at, delete_reason")
+        .eq("org_id", payload.orgId)
+        .not("deleted_at", "is", null),
+    ])
+
+    const records: SoftDeletedRecord[] = []
+
+    ;(itemsRes.data ?? []).forEach((r) =>
+      records.push({
+        id: r.id,
+        orgId: r.org_id,
+        entityTable: "items",
+        entityLabel: `${r.item_code ? `${r.item_code} — ` : ""}${r.name}`,
+        amountOrStockSummary: `Stock: ${Number(r.current_stock ?? 0)} ${r.unit ?? "PCS"} • Sale: ₹${Number(r.sale_price ?? 0)}`,
+        deletedAt: r.deleted_at,
+        deletedBy: "Admin",
+        deleteReason: r.delete_reason ?? "Deleted from Inventory",
+      })
+    )
+
+    ;(catsRes.data ?? []).forEach((r) =>
+      records.push({
+        id: r.id,
+        orgId: r.org_id,
+        entityTable: "categories",
+        entityLabel: `${r.name}${r.code ? ` (${r.code})` : ""}`,
+        amountOrStockSummary: "Inventory Category",
+        deletedAt: r.deleted_at,
+        deletedBy: "Admin",
+        deleteReason: r.delete_reason ?? "Deleted from Categories",
+      })
+    )
+
+    ;(partiesRes.data ?? []).forEach((r) =>
+      records.push({
+        id: r.id,
+        orgId: r.org_id,
+        entityTable: "parties",
+        entityLabel: `${r.name} (${r.type})`,
+        amountOrStockSummary: `Balance: ₹${Number(r.current_balance ?? 0)}`,
+        deletedAt: r.deleted_at,
+        deletedBy: "Admin",
+        deleteReason: r.delete_reason ?? "Deleted from Parties",
+      })
+    )
+
+    ;(invRes.data ?? []).forEach((r) =>
+      records.push({
+        id: r.id,
+        orgId: r.org_id,
+        entityTable: "invoices",
+        entityLabel: r.invoice_no,
+        amountOrStockSummary: `Total: ₹${Number(r.total_amount ?? 0)} • Stock/Ledger Reversed`,
+        deletedAt: r.deleted_at,
+        deletedBy: "Admin",
+        deleteReason: r.delete_reason ?? "Deleted from Sales",
+      })
+    )
+
+    ;(pbRes.data ?? []).forEach((r) =>
+      records.push({
+        id: r.id,
+        orgId: r.org_id,
+        entityTable: "purchase_bills",
+        entityLabel: r.bill_no,
+        amountOrStockSummary: `Total: ₹${Number(r.total_amount ?? 0)} • Purchase Bill`,
+        deletedAt: r.deleted_at,
+        deletedBy: "Admin",
+        deleteReason: r.delete_reason ?? "Deleted from Purchases",
+      })
+    )
+
+    ;(expRes.data ?? []).forEach((r) =>
+      records.push({
+        id: r.id,
+        orgId: r.org_id,
+        entityTable: "expenses",
+        entityLabel: `${r.expense_no ? `${r.expense_no} — ` : ""}${r.description}`,
+        amountOrStockSummary: `₹${Number(r.total_amount ?? 0)} • ${r.category}`,
+        deletedAt: r.deleted_at,
+        deletedBy: "Admin",
+        deleteReason: r.delete_reason ?? "Deleted from Expenses",
+      })
+    )
+
+    ;(abRes.data ?? []).forEach((r) =>
+      records.push({
+        id: r.id,
+        orgId: r.org_id,
+        entityTable: "automated_bills",
+        entityLabel: r.name,
+        amountOrStockSummary: `${r.frequency} Recurring Schedule`,
+        deletedAt: r.deleted_at,
+        deletedBy: "Admin",
+        deleteReason: r.delete_reason ?? "Deleted from Automated Bills",
+      })
+    )
+
+    ;(chqRes.data ?? []).forEach((r) =>
+      records.push({
+        id: r.id,
+        orgId: r.org_id,
+        entityTable: "cheques",
+        entityLabel: `Cheque #${r.cheque_no} (${r.party_name ?? "Party"})`,
+        amountOrStockSummary: `₹${Number(r.amount ?? 0)} • ${r.direction}`,
+        deletedAt: r.deleted_at,
+        deletedBy: "Admin",
+        deleteReason: r.delete_reason ?? "Deleted from Cheques",
+      })
+    )
+
+    ;(staffRes.data ?? [])
+      .filter((r) => authCheck.resolvedRole === "super_admin" || r.role !== "super_admin")
+      .forEach((r) =>
+        records.push({
+          id: r.id,
+          orgId: r.org_id,
+          entityTable: "staff_invitations",
+          entityLabel: `${r.full_name} (${r.email})`,
+          amountOrStockSummary: `Role: ${String(r.role).replace("_", " ")}`,
+          deletedAt: r.deleted_at,
+          deletedBy: "Admin",
+          deleteReason: r.delete_reason ?? "Removed from Team",
+        })
+      )
+
+    records.sort(
+      (a, b) => new Date(b.deletedAt).getTime() - new Date(a.deletedAt).getTime()
+    )
+
+    return { success: true, isLiveDb: true, records }
+  } catch {
+    return { success: true, isLiveDb: true, records: [] }
+  }
 }
 
 /**
@@ -189,7 +449,7 @@ export async function saveBackupScheduleAction(
 }
 
 /**
- * Soft-delete a financial or inventory record via `soft_delete_record` RPC (never hard-deletes).
+ * Soft-delete a financial, inventory, or staff record via `soft_delete_record` RPC (never hard-deletes).
  */
 export async function softDeleteRecordAction(payload: {
   orgId: string
@@ -210,13 +470,35 @@ export async function softDeleteRecordAction(payload: {
   if (isUuid(payload.orgId) && isUuid(payload.recordId)) {
     try {
       const supabase = await createClient()
+      const cleanReason = payload.reason?.trim() || "Archived by Admin"
       const { error } = await supabase.rpc("soft_delete_record", {
         p_org_id: payload.orgId,
         p_table: payload.table,
         p_record_id: payload.recordId,
-        p_reason: payload.reason || "Archived by Admin",
+        p_reason: cleanReason,
       })
-      if (error) throw error
+
+      if (error) {
+        // Direct update fallback if table wasn't yet in an older RPC deployment
+        const patch: Record<string, unknown> = {
+          deleted_at: new Date().toISOString(),
+          delete_reason: cleanReason,
+        }
+        if (payload.table === "items" || payload.table === "automated_bills") {
+          patch.is_active = false
+        }
+        if (payload.table === "staff_invitations") {
+          patch.status = "revoked"
+        }
+        const { error: updErr } = await supabase
+          .from(payload.table)
+          .update(patch)
+          .eq("id", payload.recordId)
+          .eq("org_id", payload.orgId)
+        if (updErr) throw updErr
+      }
+
+      revalidateModuleRoutes(payload.table)
       return { success: true }
     } catch (err: unknown) {
       return {
@@ -231,6 +513,7 @@ export async function softDeleteRecordAction(payload: {
 
 /**
  * Restore a soft-deleted record from the Recycle Bin back to active ledgers/inventory.
+ * Guarantees `is_active = true` on restored items and automated bills even on pre-021 DBs.
  */
 export async function restoreSoftDeletedRecordAction(payload: {
   orgId: string
@@ -255,7 +538,36 @@ export async function restoreSoftDeletedRecordAction(payload: {
         p_table: payload.table,
         p_record_id: payload.recordId,
       })
-      if (error) throw error
+
+      if (error) {
+        // Fallback if table wasn't registered in an older RPC deployment
+        const patch: Record<string, unknown> = {
+          deleted_at: null,
+          deleted_by: null,
+          delete_reason: null,
+        }
+        if (payload.table === "items" || payload.table === "automated_bills") {
+          patch.is_active = true
+        }
+        if (payload.table === "staff_invitations") {
+          patch.status = "pending"
+        }
+        const { error: updErr } = await supabase
+          .from(payload.table)
+          .update(patch)
+          .eq("id", payload.recordId)
+          .eq("org_id", payload.orgId)
+        if (updErr) throw updErr
+      } else if (payload.table === "items" || payload.table === "automated_bills") {
+        // Ensure `is_active` is re-enabled even if an older 016 RPC only cleared `deleted_at`
+        await supabase
+          .from(payload.table)
+          .update({ is_active: true })
+          .eq("id", payload.recordId)
+          .eq("org_id", payload.orgId)
+      }
+
+      revalidateModuleRoutes(payload.table)
       return { success: true }
     } catch (err: unknown) {
       return {
@@ -302,6 +614,16 @@ export async function executePitrRestoreAction(payload: {
         p_snapshot_id: payload.snapshotId,
       })
       if (error) throw error
+
+      // Ensure any un-archived items also have is_active = true
+      await supabase
+        .from("items")
+        .update({ is_active: true })
+        .eq("org_id", payload.orgId)
+        .is("deleted_at", null)
+        .eq("is_active", false)
+
+      revalidateModuleRoutes()
 
       return {
         success: true,
@@ -456,6 +778,7 @@ export async function executeFreePitrRollbackAction(payload: {
         p_target_timestamp: payload.targetTimestampIso,
       })
       if (error) throw error
+      revalidateModuleRoutes()
       return {
         success: true,
         rowsReverted: Number(data?.rowsReverted ?? 0),

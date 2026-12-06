@@ -60,6 +60,7 @@ export async function getCategoriesAction(orgId: string): Promise<{
       .from("categories")
       .select("*")
       .eq("org_id", orgId)
+      .is("deleted_at", null)
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true })
 
@@ -149,6 +150,53 @@ export async function saveCategoryAction(
 }
 
 /**
+ * Soft-delete an inventory category (Admin-only, recoverable from Recycle Bin).
+ */
+export async function deleteCategoryAction(
+  orgId: string,
+  categoryId: string,
+  reason = "Deleted from Category Manager",
+  callerRole?: UserRole
+): Promise<{ success: boolean; error: string | null }> {
+  const authCheck = await verifyServerOrgRole(orgId, ROLE_GROUPS.ADMIN_ONLY, {
+    demoRole: callerRole,
+    actionLabel: "delete inventory categories",
+  })
+  if (!authCheck.allowed) {
+    return { success: false, error: authCheck.error ?? "Access denied" }
+  }
+
+  if (!isRealOrgUuid(orgId) || !isRealOrgUuid(categoryId)) {
+    return { success: true, error: null }
+  }
+
+  try {
+    const supabase = await createClient()
+    const { error: rpcErr } = await supabase.rpc("soft_delete_record", {
+      p_org_id: orgId,
+      p_table: "categories",
+      p_record_id: categoryId,
+      p_reason: reason.trim() || "Deleted from Category Manager",
+    })
+    if (rpcErr) {
+      const { error: updErr } = await supabase
+        .from("categories")
+        .update({
+          deleted_at: new Date().toISOString(),
+          delete_reason: reason.trim() || "Deleted from Category Manager",
+        })
+        .eq("id", categoryId)
+        .eq("org_id", orgId)
+      if (updErr) return { success: false, error: updErr.message }
+    }
+    revalidatePath("/items")
+    return { success: true, error: null }
+  } catch (err: unknown) {
+    return { success: false, error: getErrMsg(err, "Failed to delete category") }
+  }
+}
+
+/**
  * Fetch items via the secure Postgres RPC `get_items_for_role(p_org_id)`.
  * Strictly adheres to AGENTS.md Rule 2:
  * - super_admin / admin: receives real purchase_price & pack_purchase_price
@@ -204,7 +252,10 @@ export async function getItemsForRoleAction(orgId: string): Promise<{
       }
     }
 
-    const isAdmin = userRole === "super_admin" || userRole === "admin"
+    const isAdmin =
+      userRole === "main_super_admin" ||
+      userRole === "super_admin" ||
+      userRole === "admin"
 
     const items: SecureItem[] = ((rpcItems as RpcItemRow[] | null) || []).map((row) => ({
       id: row.id,
@@ -292,7 +343,9 @@ export async function saveItemAction(
   }
 
   const canModifyPurchasePrice =
-    authCheck.resolvedRole === "super_admin" || authCheck.resolvedRole === "admin"
+    authCheck.resolvedRole === "main_super_admin" ||
+    authCheck.resolvedRole === "super_admin" ||
+    authCheck.resolvedRole === "admin"
 
   try {
     const validated = ItemFormSchema.parse(values)
@@ -425,7 +478,9 @@ export async function bulkCreateItemsAction(
   }
 
   const isAdmin =
-    authCheck.resolvedRole === "super_admin" || authCheck.resolvedRole === "admin"
+    authCheck.resolvedRole === "main_super_admin" ||
+    authCheck.resolvedRole === "super_admin" ||
+    authCheck.resolvedRole === "admin"
 
   try {
     const supabase = await createClient()

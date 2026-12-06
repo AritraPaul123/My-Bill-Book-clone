@@ -11,13 +11,14 @@ export const viewport: Viewport = {
 }
 
 export const metadata: Metadata = {
-  title: "myBillBook - Smart Business & GST Billing",
-  description: "Responsive, scalable, multi-user billing & inventory management platform",
-  applicationName: "myBillBook",
+  title: "RJ Tech — Multi-Tenant SaaS Billing, Inventory & Business Platform",
+  description:
+    "Hierarchical SaaS Billing, Inventory, Multi-Branch Retailer & Territory Management Platform",
+  applicationName: "RJ Tech",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "myBillBook",
+    title: "RJ Tech",
   },
   icons: {
     icon: "/icons/icon-192.svg",

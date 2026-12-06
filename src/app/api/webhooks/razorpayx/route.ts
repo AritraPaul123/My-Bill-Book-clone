@@ -105,7 +105,7 @@ export async function POST(request: Request) {
 export async function GET() {
   return NextResponse.json({
     ok: true,
-    service: "myBillBook RazorpayX Payout Webhook",
+    service: "RJ Tech RazorpayX Payout Webhook",
     webhookSecretConfigured: Boolean(process.env.RAZORPAYX_WEBHOOK_SECRET?.trim()),
   })
 }

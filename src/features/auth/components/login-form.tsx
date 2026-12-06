@@ -137,7 +137,7 @@ export function LoginForm() {
       </Button>
 
       <p className="text-center text-xs text-muted-foreground pt-1">
-        New to myBillBook?{" "}
+        New to RJ Tech?{" "}
         <Link
           href={
             nextPath

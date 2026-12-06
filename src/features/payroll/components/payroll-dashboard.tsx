@@ -24,13 +24,20 @@ import {
   X,
   Download,
   MessageCircle,
+  Pencil,
+  Users,
+  Lock,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { DataTable } from "@/components/ui/data-table"
 import { formatINR } from "@/lib/utils"
-import { useLayoutStore } from "@/components/layout/layout-store"
+import { useLayoutStore, type UserRole } from "@/components/layout/layout-store"
+import {
+  inviteStaffMemberAction,
+  updateStaffMemberAction,
+} from "@/features/settings/actions"
 import { useOperationsStore } from "@/features/banking/hooks/use-operations-store"
 import type { PaymentMode } from "@/features/transactions/types"
 import type {
@@ -77,12 +84,7 @@ const INITIAL_OFFICE: OfficeGeofence = {
   officeLabel: "Mumbai Main Branch (BKC / MG Road)",
 }
 
-const DEMO_STAFF: StaffMember[] = [
-  { id: "stf-1", orgId: "org-1", name: "Rohan Deshmukh", role: "salesman", phone: "9820111222", designation: "Senior Sales Executive", payBasis: "monthly", baseSalary: 28000, hourlyRate: 0, isActive: true },
-  { id: "stf-2", orgId: "org-1", name: "Neha Kulkarni", role: "stock_manager", phone: "9820333444", designation: "Inventory & Store Manager", payBasis: "monthly", baseSalary: 32000, hourlyRate: 0, isActive: true },
-  { id: "stf-3", orgId: "org-1", name: "Vikram Joshi", role: "salesman", phone: "9820555666", designation: "POS Counter Associate (Hourly)", payBasis: "hourly", baseSalary: 0, hourlyRate: 165, isActive: true },
-  { id: "stf-4", orgId: "org-1", name: "Sanya Mehta", role: "partner", phone: "9820777888", designation: "Floor Operations Lead (Hourly)", payBasis: "hourly", baseSalary: 0, hourlyRate: 210, isActive: true },
-]
+const DEMO_STAFF: StaffMember[] = []
 
 const DEFAULT_STAFF_PAYOUT_ACCOUNTS: Record<string, StaffPayoutAccount> = {
   "stf-1": {
@@ -123,47 +125,9 @@ const DEFAULT_STAFF_PAYOUT_ACCOUNTS: Record<string, StaffPayoutAccount> = {
   },
 }
 
-const INITIAL_HOLIDAYS: OrgHoliday[] = [
-  { id: "hol-1", date: "2024-11-01", name: "Diwali (Lakshmi Puja)", isPaid: true, holidayWorkMultiplier: 2.0 },
-  { id: "hol-2", date: "2024-11-15", name: "Guru Nanak Jayanti", isPaid: true, holidayWorkMultiplier: 2.0 },
-]
+const INITIAL_HOLIDAYS: OrgHoliday[] = []
 
-const INITIAL_REGULARIZATIONS: RegularizationRequest[] = [
-  {
-    id: "reg-1",
-    memberId: "stf-1",
-    staffName: "Rohan Deshmukh",
-    date: "2024-11-21",
-    action: "check_in",
-    requestedTime: "09:35",
-    fallbackReason: "indoor_inaccuracy",
-    explanation: "Basement godown inventory count — indoor GPS drifted to ±280m.",
-    capturedLat: 19.0764,
-    capturedLng: 72.8781,
-    accuracyM: 280,
-    distanceM: 61.5,
-    spoofRiskScore: 35,
-    spoofFlags: ["INDOOR_LOW_ACCURACY (GPS uncertainty ±280m exceeds 150m limit)"],
-    status: "pending",
-    createdAt: "2024-11-21T09:36:00Z",
-  },
-  {
-    id: "reg-2",
-    memberId: "stf-3",
-    staffName: "Vikram Joshi",
-    date: "2024-11-20",
-    action: "full_day",
-    requestedTime: "10:00",
-    fallbackReason: "field_visit",
-    explanation: "Delivered POS demo & invoice copies to Rajan Electronics (Andheri).",
-    accuracyM: 18,
-    distanceM: 6420,
-    spoofRiskScore: 0,
-    spoofFlags: [],
-    status: "pending",
-    createdAt: "2024-11-20T10:12:00Z",
-  },
-]
+const INITIAL_REGULARIZATIONS: RegularizationRequest[] = []
 
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
@@ -251,13 +215,41 @@ function generateSeedAttendance(year: number, monthIndex: number): AttendanceRec
 export function PayrollDashboard() {
   const { activeBusiness, activeRole } = useLayoutStore()
   const { accounts, addExpense, addCheque } = useOperationsStore()
-  const isAdmin = activeRole === "super_admin" || activeRole === "admin"
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
 
   const [activeTab, setActiveTab] = React.useState<
-    "geo" | "approvals" | "calendar" | "shifts" | "payroll"
+    "geo" | "directory" | "approvals" | "calendar" | "shifts" | "payroll"
   >("geo")
+  const [staffList, setStaffList] = React.useState<StaffMember[]>(DEMO_STAFF)
+  const [editingStaffModal, setEditingStaffModal] = React.useState<{
+    mode: "create" | "edit"
+    staff?: StaffMember
+  } | null>(null)
+  const [stfName, setStfName] = React.useState("")
+  const [stfEmail, setStfEmail] = React.useState("")
+  const [stfPhone, setStfPhone] = React.useState("")
+  const [stfRole, setStfRole] = React.useState<UserRole>("salesman")
+  const [stfDesignation, setStfDesignation] = React.useState("")
+  const [stfPayBasis, setStfPayBasis] = React.useState<"monthly" | "hourly">("monthly")
+  const [stfBaseSalary, setStfBaseSalary] = React.useState(0)
+  const [stfHourlyRate, setStfHourlyRate] = React.useState(0)
+  const [stfIsActive, setStfIsActive] = React.useState(true)
+  const [stfError, setStfError] = React.useState<string | null>(null)
+  const [stfSaving, setStfSaving] = React.useState(false)
+  const [inviteShareTarget, setInviteShareTarget] = React.useState<{
+    fullName: string
+    email: string
+    phone: string
+    inviteUrl: string
+    mailtoUrl: string
+    smsUrl: string
+    whatsappUrl: string
+  } | null>(null)
   const [selectedMonth, setSelectedMonth] = React.useState("2024-11")
-  const [selectedStaffId, setSelectedStaffId] = React.useState(DEMO_STAFF[0].id)
+  const [selectedStaffId, setSelectedStaffId] = React.useState(DEMO_STAFF[0]?.id ?? "")
 
   // Office Geofence + Shift Policy + Holidays
   const [office, setOffice] = React.useState<OfficeGeofence>(INITIAL_OFFICE)
@@ -335,17 +327,119 @@ export function PayrollDashboard() {
           ...JSON.parse(savedAccounts),
         })
       }
+      const savedStaff = window.localStorage.getItem(`rjtech_staff_directory_${activeBusiness.id}`)
+      if (savedStaff) {
+        const parsed = JSON.parse(savedStaff) as StaffMember[]
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setStaffList(parsed)
+        }
+      }
     } catch {
       // ignore corrupted storage
     }
   }, [activeBusiness.id])
+
+  const persistStaffList = (updater: (prev: StaffMember[]) => StaffMember[]) => {
+    setStaffList((prev) => {
+      const next = updater(prev)
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            `rjtech_staff_directory_${activeBusiness.id}`,
+            JSON.stringify(next)
+          )
+        } catch {
+          // ignore quota
+        }
+      }
+      return next
+    })
+  }
+
+  const openEditStaffModal = (stf?: StaffMember) => {
+    if (!isAdmin) return
+    setStfError(null)
+    if (stf) {
+      setStfName(stf.name)
+      setStfEmail(stf.email ?? `${stf.name.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@rjtech.in`)
+      setStfPhone(stf.phone)
+      setStfRole(stf.role)
+      setStfDesignation(stf.designation)
+      setStfPayBasis(stf.payBasis)
+      setStfBaseSalary(stf.baseSalary)
+      setStfHourlyRate(stf.hourlyRate)
+      setStfIsActive(stf.isActive)
+      setEditingStaffModal({ mode: "edit", staff: stf })
+    } else {
+      setStfName("")
+      setStfEmail("")
+      setStfPhone("")
+      setStfRole("salesman")
+      setStfDesignation("Sales Associate")
+      setStfPayBasis("monthly")
+      setStfBaseSalary(20000)
+      setStfHourlyRate(0)
+      setStfIsActive(true)
+      setEditingStaffModal({ mode: "create" })
+    }
+  }
+
+  const openShareModalForStaff = (stf: StaffMember) => {
+    const emailAddr = (stf.email ?? `${stf.name.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@rjtech.in`).trim().toLowerCase()
+    let token = stf.inviteToken
+    if (!token) {
+      const encoded = btoa(
+        unescape(
+          encodeURIComponent(
+            JSON.stringify({
+              orgId: activeBusiness.id,
+              orgName: activeBusiness.name,
+              fullName: stf.name,
+              email: emailAddr,
+              role: stf.role,
+            })
+          )
+        )
+      )
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "")
+      token = `demo-inv-${encoded}`
+    }
+    const inviteUrl = `${window.location.origin}/invite/${token}`
+    const cleanPhone = stf.phone.replace(/\D/g, "")
+    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone
+    const roleLabel = stf.role.replace(/_/g, " ")
+    const subject = `Invitation to join ${activeBusiness.name} on RJ Tech (${roleLabel})`
+    const messageText = `Hi ${stf.name}, you have been invited to join ${activeBusiness.name} on RJ Tech with the role "${roleLabel}". Open this link to create your password (or log in if already registered) and enter the platform: ${inviteUrl}`
+    setInviteShareTarget({
+      fullName: stf.name,
+      email: emailAddr,
+      phone: stf.phone,
+      inviteUrl,
+      mailtoUrl: `mailto:${encodeURIComponent(emailAddr)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(messageText)}`,
+      smsUrl: `sms:${cleanPhone}?body=${encodeURIComponent(messageText)}`,
+      whatsappUrl: `https://wa.me/${waPhone}?text=${encodeURIComponent(messageText)}`,
+    })
+  }
 
   // Modals
   const [payslipRecord, setPayslipRecord] = React.useState<PayrollCalculation | null>(null)
   const [disburseTarget, setDisburseTarget] = React.useState<PayrollCalculation | null>(null)
   const [editingDay, setEditingDay] = React.useState<string | null>(null)
 
-  const selectedStaff = DEMO_STAFF.find((s) => s.id === selectedStaffId) ?? DEMO_STAFF[0]
+  const selectedStaff = staffList.find((s) => s.id === selectedStaffId) ?? staffList[0] ?? {
+    id: "",
+    orgId: activeBusiness.id,
+    name: "No Staff Selected",
+    role: "salesman" as UserRole,
+    phone: "",
+    designation: "",
+    payBasis: "monthly" as const,
+    baseSalary: 0,
+    hourlyRate: 0,
+    isActive: true,
+  }
   const pendingApprovalCount = regularizations.filter((r) => r.status === "pending").length
 
   const isDesktopBrowser = React.useMemo(() => {
@@ -641,7 +735,7 @@ export function PayrollDashboard() {
 
   // Shift-Aware & Holiday-Aware Payroll Computation
   const payrollRows: PayrollCalculation[] = React.useMemo(() => {
-    return DEMO_STAFF.map((stf) => {
+    return staffList.map((stf) => {
       const staffLogs = attendanceLogs.filter(
         (l) => l.memberId === stf.id && l.date.startsWith(selectedMonth)
       )
@@ -655,7 +749,7 @@ export function PayrollDashboard() {
         holidays
       )
     })
-  }, [attendanceLogs, selectedMonth, paidPayrollMap, shiftPolicy, holidays])
+  }, [staffList, attendanceLogs, selectedMonth, paidPayrollMap, shiftPolicy, holidays])
 
   const handleSaveStaffPayoutAccount = (updated: StaffPayoutAccount) => {
     setStaffPayoutAccounts((prev) => {
@@ -952,7 +1046,7 @@ export function PayrollDashboard() {
       id: "actions",
       header: "Actions",
       cell: ({ row }) => {
-        const staffInfo = DEMO_STAFF.find((s) => s.id === row.original.memberId)
+        const staffInfo = staffList.find((s) => s.id === row.original.memberId)
         const waUrl =
           row.original.status === "paid" && staffInfo?.phone
             ? buildSalaryCreditWhatsAppUrl({
@@ -969,6 +1063,17 @@ export function PayrollDashboard() {
 
         return (
           <div className="flex items-center gap-1.5">
+            {isAdmin && staffInfo && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs gap-1 text-blue-700 border-blue-200 bg-blue-50/50 hover:bg-blue-100/70"
+                onClick={() => openEditStaffModal(staffInfo)}
+                title="Edit Staff Details (Super Admin & Admin only)"
+              >
+                <Pencil className="h-3 w-3" /> Edit
+              </Button>
+            )}
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => setPayslipRecord(row.original)}>
               <FileText className="h-3 w-3" /> Payslip
             </Button>
@@ -1006,18 +1111,26 @@ export function PayrollDashboard() {
             Anti-Spoof Geo Check-In · Indoor/Denied Fallback Approvals · Shift Overtime &amp; Holiday Rules
           </p>
         </div>
-        <input
-          type="month"
-          value={selectedMonth}
-          onChange={(e) => setSelectedMonth(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm self-start"
-        />
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {isAdmin && (
+            <Button size="sm" onClick={() => openEditStaffModal()} className="gap-1.5 h-9">
+              <Plus className="h-4 w-4" /> Add / Invite Staff
+            </Button>
+          )}
+          <input
+            type="month"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          />
+        </div>
       </div>
 
       {/* Navigation Tabs */}
       <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-muted w-fit">
         {(
           [
+            { id: "directory", label: `Staff Directory (${staffList.length})`, icon: Users },
             { id: "geo", label: "Geo Check-In / Out", icon: Navigation },
             { id: "approvals", label: `Approvals (${pendingApprovalCount})`, icon: ClipboardCheck },
             { id: "calendar", label: "Attendance Calendar", icon: Calendar },
@@ -1042,6 +1155,124 @@ export function PayrollDashboard() {
           )
         })}
       </div>
+
+      {/* ===================== TAB 0: STAFF DIRECTORY & USER MANAGEMENT ===================== */}
+      {activeTab === "directory" && (
+        <div className="rounded-xl border bg-card p-5 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold flex items-center gap-2">
+                <Users className="h-4 w-4 text-primary" />
+                Staff &amp; User Management Directory
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                View staff members, edit profile/compensation details (Super Admin &amp; Admin only), and send platform invitations via Email, SMS, or WhatsApp.
+              </p>
+            </div>
+            {isAdmin ? (
+              <Button size="sm" onClick={() => openEditStaffModal()} className="gap-1.5">
+                <Plus className="h-4 w-4" /> Add / Invite Staff
+              </Button>
+            ) : (
+              <Badge variant="outline" className="gap-1 text-xs">
+                <Lock className="h-3 w-3" /> Read-Only (Super Admin / Admin required to edit)
+              </Badge>
+            )}
+          </div>
+
+          <DataTable
+            columns={[
+              {
+                accessorKey: "name",
+                header: "Staff Member",
+                cell: ({ row }) => (
+                  <div>
+                    <div className="font-semibold text-foreground">{row.original.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {row.original.email || "—"} • {row.original.phone}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                accessorKey: "designation",
+                header: "Designation & Role",
+                cell: ({ row }) => (
+                  <div>
+                    <div className="text-xs font-medium">{row.original.designation}</div>
+                    <Badge variant="secondary" className="text-[10px] capitalize mt-0.5">
+                      {row.original.role.replace(/_/g, " ")}
+                    </Badge>
+                  </div>
+                ),
+              },
+              {
+                accessorKey: "payBasis",
+                header: "Compensation",
+                cell: ({ row }) => (
+                  <span className="text-xs font-medium tabular-nums">
+                    {row.original.payBasis === "hourly"
+                      ? `${formatINR(row.original.hourlyRate)}/hr`
+                      : `${formatINR(row.original.baseSalary, { showDecimals: false })}/mo`}
+                  </span>
+                ),
+              },
+              {
+                accessorKey: "isActive",
+                header: "Status",
+                cell: ({ row }) =>
+                  row.original.isActive ? (
+                    <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 text-xs">Active</Badge>
+                  ) : (
+                    <Badge variant="destructive" className="text-xs">Suspended</Badge>
+                  ),
+              },
+              {
+                id: "staffActions",
+                header: "Actions",
+                cell: ({ row }) => {
+                  const s = row.original
+                  const canEditRow =
+                    activeRole === "main_super_admin" ||
+                    (activeRole === "super_admin" && s.role !== "main_super_admin") ||
+                    (activeRole === "admin" && s.role !== "main_super_admin" && s.role !== "super_admin")
+                  if (!canEditRow) {
+                    return (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <Lock className="h-3 w-3" /> Admin Only
+                      </span>
+                    )
+                  }
+                  return (
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs gap-1 text-blue-700 border-blue-200 bg-blue-50/50 hover:bg-blue-100/70"
+                        onClick={() => openEditStaffModal(s)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" /> Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs gap-1 text-emerald-700 border-emerald-300 hover:bg-emerald-50"
+                        onClick={() => openShareModalForStaff(s)}
+                      >
+                        <Send className="h-3 w-3" /> Send Invite
+                      </Button>
+                    </div>
+                  )
+                },
+              },
+            ]}
+            data={staffList}
+            searchPlaceholder="Search staff by name, email, phone, or role..."
+          />
+        </div>
+      )}
 
       {/* ===================== TAB 1: ANTI-SPOOF GEO CHECK-IN + FALLBACK ===================== */}
       {activeTab === "geo" && (
@@ -1094,7 +1325,7 @@ export function PayrollDashboard() {
                 onChange={(e) => setSelectedStaffId(e.target.value)}
                 className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               >
-                {DEMO_STAFF.map((s) => (
+                {staffList.map((s) => (
                   <option key={s.id} value={s.id}>{s.name} — {s.designation}</option>
                 ))}
               </select>
@@ -1378,7 +1609,7 @@ export function PayrollDashboard() {
               onChange={(e) => setSelectedStaffId(e.target.value)}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm font-medium w-fit"
             >
-              {DEMO_STAFF.map((s) => (
+              {staffList.map((s) => (
                 <option key={s.id} value={s.id}>{s.name} ({s.payBasis})</option>
               ))}
             </select>
@@ -1650,7 +1881,7 @@ export function PayrollDashboard() {
       {payslipRecord && (
         <PayslipModal
           record={payslipRecord}
-          staffPhone={DEMO_STAFF.find((s) => s.id === payslipRecord.memberId)?.phone}
+          staffPhone={staffList.find((s) => s.id === payslipRecord.memberId)?.phone}
           orgName={activeBusiness.name}
           orgGstin={activeBusiness.gstin}
           onClose={() => setPayslipRecord(null)}
@@ -1663,7 +1894,7 @@ export function PayrollDashboard() {
           orgId={activeBusiness.id}
           orgName={activeBusiness.name}
           target={disburseTarget}
-          staffPhone={DEMO_STAFF.find((s) => s.id === disburseTarget.memberId)?.phone ?? ""}
+          staffPhone={staffList.find((s) => s.id === disburseTarget.memberId)?.phone ?? ""}
           accounts={accounts}
           initialPayoutAccount={
             staffPayoutAccounts[disburseTarget.memberId] ?? {
@@ -1680,6 +1911,260 @@ export function PayrollDashboard() {
           onComplete={handlePayoutCompleted}
           onClose={() => setDisburseTarget(null)}
         />
+      )}
+
+      {/* Edit / Create Staff Modal (Super Admin & Admin Only) */}
+      {editingStaffModal && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setStfError(null)
+              setStfSaving(true)
+              if (editingStaffModal.mode === "edit" && editingStaffModal.staff) {
+                const target = editingStaffModal.staff
+                const res = await updateStaffMemberAction({
+                  orgId: activeBusiness.id,
+                  callerRole: activeRole,
+                  memberId: target.id,
+                  currentRole: target.role,
+                  fullName: stfName.trim(),
+                  email: stfEmail.trim(),
+                  phone: stfPhone.trim(),
+                  role: stfRole,
+                  baseSalary: stfPayBasis === "monthly" ? Number(stfBaseSalary) : 0,
+                  hourlyRate: stfPayBasis === "hourly" ? Number(stfHourlyRate) : 0,
+                  isActive: stfIsActive,
+                })
+                setStfSaving(false)
+                if (!res.success) {
+                  setStfError(res.error ?? "Failed to update staff details.")
+                  return
+                }
+                persistStaffList((prev) =>
+                  prev.map((s) =>
+                    s.id === target.id
+                      ? {
+                          ...s,
+                          name: stfName.trim(),
+                          email: stfEmail.trim(),
+                          phone: stfPhone.trim(),
+                          role: stfRole,
+                          designation: stfDesignation.trim() || s.designation,
+                          payBasis: stfPayBasis,
+                          baseSalary: stfPayBasis === "monthly" ? Number(stfBaseSalary) : 0,
+                          hourlyRate: stfPayBasis === "hourly" ? Number(stfHourlyRate) : 0,
+                          isActive: stfIsActive,
+                        }
+                      : s
+                  )
+                )
+                setEditingStaffModal(null)
+              } else {
+                const res = await inviteStaffMemberAction({
+                  orgId: activeBusiness.id,
+                  orgName: activeBusiness.name,
+                  callerRole: activeRole,
+                  fullName: stfName.trim(),
+                  email: stfEmail.trim(),
+                  phone: stfPhone.trim(),
+                  role: stfRole,
+                  baseSalary: stfPayBasis === "monthly" ? Number(stfBaseSalary) : 0,
+                  hourlyRate: stfPayBasis === "hourly" ? Number(stfHourlyRate) : 0,
+                })
+                setStfSaving(false)
+                if (!res.success) {
+                  setStfError(res.error ?? "Failed to add staff member.")
+                  return
+                }
+                const newStf: StaffMember = {
+                  id: res.memberId ?? `stf-${Date.now()}`,
+                  orgId: activeBusiness.id,
+                  name: stfName.trim(),
+                  email: stfEmail.trim(),
+                  phone: stfPhone.trim(),
+                  role: stfRole,
+                  designation: stfDesignation.trim() || stfRole.replace(/_/g, " "),
+                  payBasis: stfPayBasis,
+                  baseSalary: stfPayBasis === "monthly" ? Number(stfBaseSalary) : 0,
+                  hourlyRate: stfPayBasis === "hourly" ? Number(stfHourlyRate) : 0,
+                  isActive: true,
+                  inviteToken: res.inviteToken,
+                }
+                persistStaffList((prev) => [newStf, ...prev])
+                setEditingStaffModal(null)
+                if (res.inviteUrl && res.mailtoUrl && res.smsUrl && res.whatsappUrl) {
+                  setInviteShareTarget({
+                    fullName: newStf.name,
+                    email: newStf.email ?? "",
+                    phone: newStf.phone,
+                    inviteUrl: res.inviteUrl,
+                    mailtoUrl: res.mailtoUrl,
+                    smsUrl: res.smsUrl,
+                    whatsappUrl: res.whatsappUrl,
+                  })
+                }
+              }
+            }}
+            className="w-full max-w-lg rounded-xl border bg-background p-6 shadow-xl space-y-3.5 my-8"
+          >
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-base font-semibold">
+                  {editingStaffModal.mode === "edit"
+                    ? `Edit Staff Details — ${editingStaffModal.staff?.name}`
+                    : "Add & Invite Staff Member"}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {editingStaffModal.mode === "edit"
+                    ? "Update profile, role, compensation, or active status."
+                    : "Create staff profile and launch Email, SMS, or WhatsApp invite."}
+                </p>
+              </div>
+              <Button type="button" variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => setEditingStaffModal(null)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            {stfError && (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+                {stfError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium">Full Name *</label>
+                <Input required value={stfName} onChange={(e) => setStfName(e.target.value)} placeholder="e.g. Rahul Verma" />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Email ID *</label>
+                <Input required type="email" value={stfEmail} onChange={(e) => setStfEmail(e.target.value)} placeholder="rahul@shop.in" />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Contact Number *</label>
+                <Input required value={stfPhone} onChange={(e) => setStfPhone(e.target.value)} placeholder="9830011223" />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Designation *</label>
+                <Input required value={stfDesignation} onChange={(e) => setStfDesignation(e.target.value)} placeholder="e.g. Store Manager" />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Platform Role *</label>
+                <select
+                  value={stfRole}
+                  onChange={(e) => setStfRole(e.target.value as UserRole)}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  {(activeRole === "main_super_admin" || activeRole === "super_admin") && (
+                    <option value="admin">Retailer Admin</option>
+                  )}
+                  <option value="partner">Partner</option>
+                  <option value="store_manager">Store Manager</option>
+                  <option value="stock_manager">Stock Manager</option>
+                  <option value="salesman">Sales Staff / Cashier</option>
+                  <option value="delivery_boy">Delivery Boy</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-medium">Pay Basis</label>
+                <select
+                  value={stfPayBasis}
+                  onChange={(e) => setStfPayBasis(e.target.value as "monthly" | "hourly")}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="monthly">Monthly Salary</option>
+                  <option value="hourly">Hourly Rate</option>
+                </select>
+              </div>
+              {stfPayBasis === "monthly" ? (
+                <div>
+                  <label className="text-xs font-medium">Base Monthly Salary (₹)</label>
+                  <Input type="number" min={0} value={stfBaseSalary} onChange={(e) => setStfBaseSalary(Number(e.target.value))} />
+                </div>
+              ) : (
+                <div>
+                  <label className="text-xs font-medium">Hourly Rate (₹/hr)</label>
+                  <Input type="number" min={0} value={stfHourlyRate} onChange={(e) => setStfHourlyRate(Number(e.target.value))} />
+                </div>
+              )}
+              {editingStaffModal.mode === "edit" && (
+                <label className="flex items-center gap-2 text-xs font-medium pt-5 cursor-pointer">
+                  <input type="checkbox" checked={stfIsActive} onChange={(e) => setStfIsActive(e.target.checked)} />
+                  Account Active (Uncheck to Suspend)
+                </label>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setEditingStaffModal(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={stfSaving}>
+                {stfSaving
+                  ? "Saving..."
+                  : editingStaffModal.mode === "edit"
+                    ? "Save Staff Changes"
+                    : "Create Staff & Open Invite"}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Send Invite via App Modal (Email / WhatsApp / SMS) */}
+      {inviteShareTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-xl border bg-background p-5 shadow-xl space-y-4">
+            <div>
+              <h3 className="text-base font-semibold text-foreground">
+                Send Invite to {inviteShareTarget.fullName}
+              </h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Open your Mail, WhatsApp, or SMS app to send the invite link to{" "}
+                <strong>{inviteShareTarget.email}</strong> /{" "}
+                <strong>{inviteShareTarget.phone}</strong>.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <a
+                href={inviteShareTarget.mailtoUrl}
+                className="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              >
+                Open Email App ({inviteShareTarget.email})
+              </a>
+              <a
+                href={inviteShareTarget.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+              >
+                Open WhatsApp ({inviteShareTarget.phone})
+              </a>
+              <a
+                href={inviteShareTarget.smsUrl}
+                className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+              >
+                Open SMS App ({inviteShareTarget.phone})
+              </a>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(inviteShareTarget.inviteUrl)
+                  setPayoutBanner("Invite link copied to clipboard!")
+                }}
+              >
+                Copy Invite Link
+              </Button>
+            </div>
+            <div className="flex justify-end">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setInviteShareTarget(null)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

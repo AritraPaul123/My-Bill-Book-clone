@@ -135,7 +135,7 @@ export function PwaManagerModal() {
     const { outcome } = await deferredPrompt.userChoice
     if (outcome === "accepted") {
       setDeferredPrompt(null)
-      setStatusMsg("App installed! Launch myBillBook directly from your Home Screen or Applications.")
+      setStatusMsg("App installed! Launch RJ Tech directly from your Home Screen or Applications.")
       refreshDiagnostics(swRegistration)
     }
   }
@@ -169,7 +169,7 @@ export function PwaManagerModal() {
       {/* Sticky Update Banner when a new Service Worker version is ready */}
       {updateAvailable && (
         <div className="fixed bottom-4 right-4 z-50 rounded-xl border bg-primary text-primary-foreground shadow-xl px-4 py-3 flex items-center gap-3 text-xs">
-          <span>New version of myBillBook is ready!</span>
+          <span>New version of RJ Tech is ready!</span>
           <Button
             size="sm"
             variant="secondary"
@@ -236,11 +236,11 @@ export function PwaManagerModal() {
             {diag.isStandalone ? (
               <div className="rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-900 p-3 text-xs flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                myBillBook is installed and running in standalone PWA mode!
+                RJ Tech is installed and running in standalone PWA mode!
               </div>
             ) : deferredPrompt ? (
               <Button onClick={handleInstallPrompt} className="w-full gap-2">
-                <Download className="h-4 w-4" /> Install myBillBook App Now
+                <Download className="h-4 w-4" /> Install RJ Tech App Now
               </Button>
             ) : diag.platform === "ios" ? (
               <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3.5 text-xs space-y-1.5">
@@ -257,7 +257,7 @@ export function PwaManagerModal() {
               <div className="rounded-lg border p-3 text-xs text-muted-foreground space-y-1">
                 <div className="font-semibold text-foreground">Install on Chrome / Edge / Android:</div>
                 <p>
-                  Click the <strong>Install App</strong> icon in your browser address bar (or Menu ⋮ → <em>Install myBillBook</em>). On mobile devices over LAN, deploy over <strong>HTTPS</strong> (e.g., Vercel or ngrok) to activate the native install prompt &amp; GPS geofencing.
+                  Click the <strong>Install App</strong> icon in your browser address bar (or Menu ⋮ → <em>Install RJ Tech</em>). On mobile devices over LAN, deploy over <strong>HTTPS</strong> (e.g., Vercel or ngrok) to activate the native install prompt &amp; GPS geofencing.
                 </p>
               </div>
             )}

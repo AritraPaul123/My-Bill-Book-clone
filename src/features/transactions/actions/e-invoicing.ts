@@ -235,7 +235,7 @@ export async function cancelIRNAction(
     irn: options?.irn ?? "",
     ackDate: options?.ackDate,
     cancelReasonCode: options?.cancelReasonCode ?? "2",
-    cancelRemarks: options?.cancelRemarks ?? "Cancelled via myBillBook",
+    cancelRemarks: options?.cancelRemarks ?? "Cancelled via RJ Tech",
     config: runtimeConfig,
   })
 

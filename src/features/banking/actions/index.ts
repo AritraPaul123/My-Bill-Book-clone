@@ -3,6 +3,8 @@
 import { createClient } from "@/lib/supabase/server"
 import { parseConcurrencyError } from "@/lib/concurrency"
 import { isRealOrgUuid, ROLE_GROUPS, verifyServerOrgRole } from "@/lib/security/rbac-guard"
+import { revalidatePath } from "next/cache"
+import type { UserRole } from "@/components/layout/layout-store"
 import { validatePositiveAmount } from "@/lib/security/input-guard"
 import type { BankAccount, BankTransaction, ChequeEntry, ChequeStatus } from "../types"
 import type { ExpenseEntry } from "@/features/expenses/types"
@@ -212,5 +214,56 @@ export async function updateChequeStatusAction(
     return { success: true }
   } catch {
     return { success: true, fallback: true }
+  }
+}
+
+/**
+ * Soft-delete a Cheque entry (Admin-only, recoverable from Recycle Bin).
+ */
+export async function deleteChequeAction(
+  orgId: string,
+  chequeId: string,
+  reason = "Deleted from Cheques",
+  callerRole?: UserRole
+): Promise<{ success: boolean; error?: string }> {
+  const authCheck = await verifyServerOrgRole(orgId, ROLE_GROUPS.ADMIN_ONLY, {
+    demoRole: callerRole,
+    actionLabel: "delete cheque entries",
+  })
+  if (!authCheck.allowed) {
+    return { success: false, error: authCheck.error }
+  }
+
+  if (!isRealOrgUuid(orgId) || !isRealOrgUuid(chequeId)) {
+    return { success: true }
+  }
+
+  try {
+    const supabase = await createClient()
+    const cleanReason = reason.trim() || "Deleted from Cheques"
+    const { error } = await supabase.rpc("soft_delete_record", {
+      p_org_id: orgId,
+      p_table: "cheques",
+      p_record_id: chequeId,
+      p_reason: cleanReason,
+    })
+    if (error) {
+      const { error: updErr } = await supabase
+        .from("cheques")
+        .update({
+          deleted_at: new Date().toISOString(),
+          delete_reason: cleanReason,
+        })
+        .eq("id", chequeId)
+        .eq("org_id", orgId)
+      if (updErr) return { success: false, error: updErr.message }
+    }
+    revalidatePath("/cash-bank")
+    return { success: true }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to delete cheque",
+    }
   }
 }

@@ -74,7 +74,7 @@ function buildFingerprint(source: string, route: string, message: string): strin
 function emitJsonLog(level: LogLevel, event: string, meta?: Record<string, unknown>) {
   const entry = {
     ts: new Date().toISOString(),
-    service: "mybillbook",
+    service: "rj-tech",
     level,
     event,
     ...(meta ? { meta: redactSensitiveData(meta) } : {}),
@@ -113,7 +113,7 @@ async function forwardErrorWebhook(event: CapturedErrorEvent) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        text: `🚨 [myBillBook ${event.level.toUpperCase()}] (${event.source}) ${event.route}: ${event.message}`,
+        text: `🚨 [RJ Tech ${event.level.toUpperCase()}] (${event.source}) ${event.route}: ${event.message}`,
         event,
       }),
     })

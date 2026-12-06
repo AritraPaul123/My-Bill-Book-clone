@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useLayoutStore } from "./layout-store"
+import { usePlatformStore } from "@/features/platform/hooks/use-platform-store"
 import { AnimatedSearchTrigger } from "./animated-search-trigger"
 import { BusinessProfileSwitcher } from "./business-profile-switcher"
 import { Button } from "@/components/ui/button"
@@ -18,6 +19,9 @@ import {
 export function TopHeader() {
   const {
     activeBusiness,
+    activeRole,
+    activeBranchId,
+    setActiveBranchId,
     setAnnouncementsOpen,
     setFeedbackModalOpen,
     setReferFriendModalOpen,
@@ -26,6 +30,13 @@ export function TopHeader() {
     setMobileSidebarOpen,
     setDeferredPrompt,
   } = useLayoutStore()
+
+  const branches = usePlatformStore((s) => s.branches)
+  const orgBranches = React.useMemo(
+    () => branches.filter((b) => b.orgId === activeBusiness.id && b.isActive),
+    [branches, activeBusiness.id]
+  )
+  const isRetailerView = activeRole !== "main_super_admin" && activeRole !== "super_admin"
 
   // Listen for PWA Install prompt
   React.useEffect(() => {
@@ -70,6 +81,26 @@ export function TopHeader() {
 
       {/* Top Header Utilities & Actions */}
       <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+        {isRetailerView && activeBusiness.accountStatus === "suspended" && (
+          <span className="hidden md:inline-flex items-center rounded-md bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-800 border border-red-200">
+            Account Suspended
+          </span>
+        )}
+        {isRetailerView && orgBranches.length > 0 && (
+          <select
+            aria-label="Active Store Branch"
+            className="hidden md:block h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground"
+            value={activeBranchId}
+            onChange={(e) => setActiveBranchId(e.target.value)}
+          >
+            <option value="all">All Branches ({orgBranches.length})</option>
+            {orgBranches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.branchCode})
+              </option>
+            ))}
+          </select>
+        )}
         {/* External Storefront Button */}
         {activeBusiness.storefrontEnabled && (
           <Button

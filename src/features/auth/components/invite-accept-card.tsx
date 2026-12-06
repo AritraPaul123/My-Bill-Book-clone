@@ -15,7 +15,14 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { acceptInvitationAction } from "../actions"
+import { Input } from "@/components/ui/input"
+import { useLayoutStore, type UserRole } from "@/components/layout/layout-store"
+import {
+  acceptInvitationAction,
+  getAuthSessionAction,
+  signInAction,
+  signUpAction,
+} from "../actions"
 import type { AuthUserSummary, InvitationPreview } from "../types"
 
 interface InviteAcceptCardProps {
@@ -30,9 +37,79 @@ export function InviteAcceptCard({
   currentUser,
 }: InviteAcceptCardProps) {
   const router = useRouter()
+  const {
+    businesses,
+    setAuthSession,
+    addBusiness,
+    setActiveBusiness,
+    setActiveRole,
+  } = useLayoutStore()
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  const [infoNotice, setInfoNotice] = React.useState<string | null>(null)
   const [acceptedOrg, setAcceptedOrg] = React.useState<string | null>(null)
+  const [acceptedRole, setAcceptedRole] = React.useState<UserRole | null>(null)
+  const [authMode, setAuthMode] = React.useState<"signup" | "login">(
+    invitation.isRegisteredUser ? "login" : "signup"
+  )
+  const [password, setPassword] = React.useState("")
+  const [confirmPassword, setConfirmPassword] = React.useState("")
+
+  // Auto-detect registered email in Demo Mode via localStorage registry as well
+  React.useEffect(() => {
+    if (invitation.isRegisteredUser !== undefined) {
+      setAuthMode(invitation.isRegisteredUser ? "login" : "signup")
+      return
+    }
+    if (typeof window !== "undefined" && invitation.email) {
+      try {
+        const raw = window.localStorage.getItem("rjtech_demo_registered_users")
+        const map = raw ? (JSON.parse(raw) as Record<string, string>) : {}
+        const emailKey = invitation.email.trim().toLowerCase()
+        if (map[emailKey]) {
+          setAuthMode("login")
+        } else {
+          setAuthMode("signup")
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [invitation.email, invitation.isRegisteredUser])
+
+  const enterPlatformWithInvitedRole = async (resData?: {
+    orgId: string
+    orgName: string
+    role: UserRole
+  }) => {
+    const targetOrgId = resData?.orgId ?? invitation.orgId ?? "org-1"
+    const targetOrgName = resData?.orgName ?? invitation.orgName ?? "RJ Tech Store"
+    const targetRole = resData?.role ?? invitation.role ?? "salesman"
+
+    const session = await getAuthSessionAction()
+    if (session.user && session.businesses.length > 0) {
+      setAuthSession(session.user, session.businesses)
+    }
+
+    const existingBiz = businesses.find((b) => b.id === targetOrgId)
+    if (existingBiz) {
+      setActiveBusiness({ ...existingBiz, role: targetRole })
+    } else {
+      addBusiness({
+        id: targetOrgId,
+        name: targetOrgName,
+        gstin: invitation.orgGstin ?? undefined,
+        role: targetRole,
+      })
+    }
+    setActiveRole(targetRole)
+    setAcceptedRole(targetRole)
+    setAcceptedOrg(targetOrgName)
+    setTimeout(() => {
+      router.push("/")
+      router.refresh()
+    }, 1100)
+  }
 
   if (!invitation.found) {
     return (
@@ -79,11 +156,7 @@ export function InviteAcceptCard({
       return
     }
 
-    setAcceptedOrg(res.data?.orgName ?? invitation.orgName ?? "your organization")
-    setTimeout(() => {
-      router.push("/")
-      router.refresh()
-    }, 1200)
+    await enterPlatformWithInvitedRole(res.data)
   }
 
   if (acceptedOrg) {
@@ -94,7 +167,11 @@ export function InviteAcceptCard({
         </div>
         <h2 className="text-base font-semibold">Welcome to {acceptedOrg}!</h2>
         <p className="text-xs text-muted-foreground">
-          Your role has been activated. Redirecting you to the dashboard…
+          Entering RJ Tech with your assigned role:{" "}
+          <strong className="capitalize text-foreground">
+            {(acceptedRole ?? invitation.role ?? "salesman").replace(/_/g, " ")}
+          </strong>
+          …
         </p>
       </div>
     )
@@ -152,6 +229,12 @@ export function InviteAcceptCard({
         </div>
       )}
 
+      {infoNotice && (
+        <div className="rounded-lg border border-blue-300 bg-blue-50 p-3 text-xs text-blue-900">
+          {infoNotice}
+        </div>
+      )}
+
       {isExpiredOrRevoked ? (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
           This invitation is <strong>{invitation.status}</strong>. Please contact your organization administrator for a fresh link.
@@ -167,7 +250,7 @@ export function InviteAcceptCard({
             </Button>
           </Link>
         </div>
-      ) : currentUser || invitation.isDemo ? (
+      ) : currentUser ? (
         <div className="space-y-3">
           {emailMismatch && !invitation.isDemo && (
             <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-200">
@@ -185,33 +268,196 @@ export function InviteAcceptCard({
             ) : (
               <CheckCircle2 className="h-4 w-4" />
             )}
-            {loading ? "Joining organization…" : `Accept & Join ${invitation.orgName}`}
+            {loading
+              ? "Entering RJ Tech…"
+              : `Accept & Enter as ${(invitation.role ?? "salesman").replace(/_/g, " ")}`}
           </Button>
         </div>
       ) : (
-        <div className="space-y-2.5">
-          <p className="text-xs text-muted-foreground text-center">
-            Sign in or create an account using <strong>{invitation.email}</strong> to join this team.
-          </p>
-          <Link
-            href={`/signup?next=${encodeURIComponent(`/invite/${token}`)}&email=${encodeURIComponent(invitation.email ?? "")}`}
-            className="block"
-          >
-            <Button className="w-full gap-2">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            setError(null)
+            setInfoNotice(null)
+            const inviteEmail = (invitation.email ?? "").trim().toLowerCase()
+            if (!inviteEmail) {
+              setError("Invitation email is missing.")
+              return
+            }
+            if (authMode === "signup" && password !== confirmPassword) {
+              setError("Passwords do not match.")
+              return
+            }
+            if (password.length < 6) {
+              setError("Password must be at least 6 characters.")
+              return
+            }
+
+            setLoading(true)
+
+            if (invitation.isDemo) {
+              // Demo Mode password creation / verification so flow works identically offline/demo
+              try {
+                const raw = window.localStorage.getItem("rjtech_demo_registered_users")
+                const map = raw ? (JSON.parse(raw) as Record<string, string>) : {}
+                if (authMode === "signup") {
+                  map[inviteEmail] = password
+                  window.localStorage.setItem("rjtech_demo_registered_users", JSON.stringify(map))
+                } else {
+                  if (map[inviteEmail] && map[inviteEmail] !== password) {
+                    setLoading(false)
+                    setError("Incorrect password for this registered account.")
+                    return
+                  }
+                  if (!map[inviteEmail]) {
+                    map[inviteEmail] = password
+                    window.localStorage.setItem("rjtech_demo_registered_users", JSON.stringify(map))
+                  }
+                }
+              } catch {
+                // ignore storage quota
+              }
+              const acceptRes = await acceptInvitationAction(token)
+              setLoading(false)
+              if (!acceptRes.success) {
+                setError(acceptRes.error ?? "Failed to accept invitation.")
+                return
+              }
+              await enterPlatformWithInvitedRole(acceptRes.data)
+              return
+            }
+
+            if (authMode === "signup") {
+              const signUpRes = await signUpAction(
+                {
+                  fullName: invitation.fullName ?? "Team Member",
+                  email: inviteEmail,
+                  password,
+                  confirmPassword,
+                },
+                {
+                  skipOrgBootstrap: true,
+                  nextPath: `/invite/${token}`,
+                }
+              )
+              if (!signUpRes.success) {
+                setLoading(false)
+                // If Supabase says user already registered, seamlessly switch to Login mode!
+                if (
+                  signUpRes.error?.toLowerCase().includes("already registered") ||
+                  signUpRes.error?.toLowerCase().includes("already exists")
+                ) {
+                  setAuthMode("login")
+                  setError("This email is already registered on RJ Tech. Please log in with your password below.")
+                  return
+                }
+                setError(signUpRes.error ?? "Failed to create account.")
+                return
+              }
+              if (signUpRes.needsEmailConfirmation) {
+                setLoading(false)
+                setInfoNotice(
+                  `Account created! Please click the verification link sent to ${inviteEmail} to automatically complete joining as ${(invitation.role ?? "salesman").replace(/_/g, " ")}.`
+                )
+                return
+              }
+            } else {
+              const signInRes = await signInAction({
+                email: inviteEmail,
+                password,
+              })
+              if (!signInRes.success) {
+                setLoading(false)
+                setError(signInRes.error ?? "Invalid email or password.")
+                return
+              }
+            }
+
+            const acceptRes = await acceptInvitationAction(token)
+            setLoading(false)
+            if (!acceptRes.success) {
+              setError(acceptRes.error ?? "Signed in, but failed to accept invitation.")
+              return
+            }
+            await enterPlatformWithInvitedRole(acceptRes.data)
+          }}
+          className="space-y-3"
+        >
+          <div className="rounded-md bg-slate-50 border p-2.5 text-xs text-slate-700">
+            {authMode === "signup" ? (
+              <>
+                <strong>{invitation.email}</strong> is not registered on RJ Tech yet. Create a new password below to enter as{" "}
+                <strong className="capitalize">{(invitation.role ?? "salesman").replace(/_/g, " ")}</strong>.
+              </>
+            ) : (
+              <>
+                <strong>{invitation.email}</strong> is already registered on RJ Tech. Log in using your password to enter as{" "}
+                <strong className="capitalize">{(invitation.role ?? "salesman").replace(/_/g, " ")}</strong>.
+              </>
+            )}
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">Invited Email ID</label>
+            <Input type="email" value={invitation.email ?? ""} disabled className="bg-muted/50" />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium">
+              {authMode === "signup" ? "Create New Password *" : "Your Password *"}
+            </label>
+            <Input
+              type="password"
+              required
+              minLength={6}
+              placeholder="Minimum 6 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+
+          {authMode === "signup" && (
+            <div>
+              <label className="text-xs font-medium">Confirm Password *</label>
+              <Input
+                type="password"
+                required
+                minLength={6}
+                placeholder="Re-enter password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </div>
+          )}
+
+          <Button type="submit" className="w-full gap-2" disabled={loading}>
+            {loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : authMode === "signup" ? (
               <UserPlus className="h-4 w-4" />
-              Create Account &amp; Join
-            </Button>
-          </Link>
-          <Link
-            href={`/login?next=${encodeURIComponent(`/invite/${token}`)}&email=${encodeURIComponent(invitation.email ?? "")}`}
-            className="block"
-          >
-            <Button variant="outline" className="w-full gap-2">
+            ) : (
               <LogIn className="h-4 w-4" />
-              Sign In to Accept
-            </Button>
-          </Link>
-        </div>
+            )}
+            {loading
+              ? "Entering platform..."
+              : authMode === "signup"
+              ? "Create Password & Join"
+              : "Log In & Join"}
+          </Button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setError(null)
+              setAuthMode((m) => (m === "signup" ? "login" : "signup"))
+            }}
+            className="w-full text-center text-xs text-primary hover:underline"
+          >
+            {authMode === "signup"
+              ? "Already have an account? Log in instead"
+              : "New user? Create a new password instead"}
+          </button>
+        </form>
       )}
     </div>
   )

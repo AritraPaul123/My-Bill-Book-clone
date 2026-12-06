@@ -2,14 +2,17 @@
 
 import * as React from "react"
 import { useForm, Controller } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
 import {
-  RefreshCw, Plus, Trash2, Power, PowerOff, Calendar, AlertTriangle, Clock,
+  RefreshCw, Plus, Trash2, Power, PowerOff, AlertTriangle, Clock, ArchiveRestore,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
-import { formatINR } from "@/lib/utils"
+import { useLayoutStore } from "@/components/layout/layout-store"
+import { RecycleBinModal } from "@/features/backups/components/recycle-bin-modal"
+import {
+  applyRecoveryDelta,
+  useRecycleBinStore,
+} from "@/features/backups/hooks/use-recycle-bin-store"
 import type { AutomatedBill, RecurringFrequency } from "../types"
 import {
   getAutomatedBillsAction,
@@ -30,11 +33,20 @@ const FREQ_COLORS: Record<RecurringFrequency, string> = {
 interface AutomatedBillsManagerProps { orgId: string }
 
 export function AutomatedBillsManager({ orgId }: AutomatedBillsManagerProps) {
+  const { activeRole } = useLayoutStore()
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
+  const isRealOrg = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)
+  const { buckets, ensureHydrated, archiveRecords } = useRecycleBinStore()
+
   const [bills, setBills] = React.useState<AutomatedBill[]>([])
   const [loading, setLoading] = React.useState(true)
   const [showForm, setShowForm] = React.useState(false)
   const [editBill, setEditBill] = React.useState<AutomatedBill | null>(null)
   const [togglingId, setTogglingId] = React.useState<string | null>(null)
+  const [showRecycleBin, setShowRecycleBin] = React.useState(false)
 
   const load = React.useCallback(async () => {
     setLoading(true)
@@ -43,19 +55,53 @@ export function AutomatedBillsManager({ orgId }: AutomatedBillsManagerProps) {
     setLoading(false)
   }, [orgId])
 
-  React.useEffect(() => { load() }, [load])
+  React.useEffect(() => {
+    ensureHydrated(orgId, isRealOrg)
+    load()
+  }, [load, ensureHydrated, orgId, isRealOrg])
+
+  const activeBills = React.useMemo(
+    () => (isRealOrg ? bills : applyRecoveryDelta(buckets[orgId], "automated_bills", bills)),
+    [isRealOrg, bills, buckets, orgId]
+  )
+
+  const deletedAutoCount = React.useMemo(
+    () =>
+      (buckets[orgId]?.records ?? []).filter((r) => r.entityTable === "automated_bills")
+        .length,
+    [buckets, orgId]
+  )
 
   const handleToggle = async (bill: AutomatedBill) => {
     setTogglingId(bill.id)
     await toggleAutomatedBillAction(bill.id, !bill.isActive)
-    await load()
+    if (!isRealOrg) {
+      setBills((prev) =>
+        prev.map((b) => (b.id === bill.id ? { ...b, isActive: !b.isActive } : b))
+      )
+    } else {
+      await load()
+    }
     setTogglingId(null)
   }
 
-  const handleDelete = async (billId: string) => {
-    if (!confirm("Delete this automated bill schedule?")) return
-    await deleteAutomatedBillAction(billId)
-    await load()
+  const handleDelete = async (bill: AutomatedBill) => {
+    if (!confirm(`Soft-delete recurring schedule "${bill.name}"? You can restore it anytime from the Recycle Bin.`)) return
+    await deleteAutomatedBillAction(bill.id)
+    archiveRecords(orgId, [
+      {
+        id: bill.id,
+        orgId,
+        entityTable: "automated_bills",
+        entityLabel: bill.name,
+        amountOrStockSummary: `${FREQ_LABELS[bill.frequency]} Recurring Schedule`,
+        deletedAt: new Date().toISOString(),
+        deletedBy: activeRole === "super_admin" ? "Super Admin" : "Admin",
+        deleteReason: "Deleted from Automated Bills",
+        payload: bill,
+      },
+    ])
+    setBills((prev) => prev.filter((b) => b.id !== bill.id))
   }
 
   if (loading) {
@@ -79,9 +125,22 @@ export function AutomatedBillsManager({ orgId }: AutomatedBillsManagerProps) {
             Recurring invoices scheduled weekly, monthly, or yearly.
           </p>
         </div>
-        <Button onClick={() => { setEditBill(null); setShowForm(true) }} className="gap-2">
-          <Plus className="h-4 w-4" /> New Schedule
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRecycleBin(true)}
+              className="gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <ArchiveRestore className="h-4 w-4 text-emerald-600" />
+              Recycle Bin{deletedAutoCount > 0 ? ` (${deletedAutoCount})` : ""}
+            </Button>
+          )}
+          <Button onClick={() => { setEditBill(null); setShowForm(true) }} className="gap-2">
+            <Plus className="h-4 w-4" /> New Schedule
+          </Button>
+        </div>
       </div>
 
       {/* Form */}
@@ -100,7 +159,7 @@ export function AutomatedBillsManager({ orgId }: AutomatedBillsManagerProps) {
       )}
 
       {/* Bill list */}
-      {bills.length === 0 ? (
+      {activeBills.length === 0 ? (
         <div className="rounded-lg border border-dashed p-12 text-center">
           <Clock className="h-10 w-10 text-muted-foreground/40 mx-auto mb-3" />
           <p className="text-muted-foreground font-medium">No automated bills yet</p>
@@ -110,7 +169,7 @@ export function AutomatedBillsManager({ orgId }: AutomatedBillsManagerProps) {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {bills.map((bill) => (
+          {activeBills.map((bill) => (
             <div
               key={bill.id}
               className={`rounded-lg border bg-card shadow-sm p-4 space-y-3 transition-opacity ${
@@ -182,7 +241,7 @@ export function AutomatedBillsManager({ orgId }: AutomatedBillsManagerProps) {
                   variant="ghost"
                   size="sm"
                   className="h-7 w-7 p-0 ml-auto text-muted-foreground hover:text-destructive"
-                  onClick={() => handleDelete(bill.id)}
+                  onClick={() => handleDelete(bill)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
@@ -191,6 +250,25 @@ export function AutomatedBillsManager({ orgId }: AutomatedBillsManagerProps) {
           ))}
         </div>
       )}
+
+      <RecycleBinModal
+        isOpen={showRecycleBin}
+        onClose={() => setShowRecycleBin(false)}
+        orgId={orgId}
+        callerRole={activeRole}
+        defaultTableFilter="automated_bills"
+        onRestored={async (rec) => {
+          if (rec.entityTable === "automated_bills" && rec.payload && !isRealOrg) {
+            const restored = rec.payload as AutomatedBill
+            setBills((prev) =>
+              prev.some((b) => b.id === restored.id) ? prev : [restored, ...prev]
+            )
+          }
+          if (isRealOrg) {
+            await load()
+          }
+        }}
+      />
     </div>
   )
 }

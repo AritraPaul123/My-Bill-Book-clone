@@ -760,7 +760,7 @@ export function StorefrontClientView({
 
           <div className="flex items-center gap-1.5 text-[11px]">
             <span>Powered by</span>
-            <span className="font-bold text-primary">myBillBook Online Storefront</span>
+            <span className="font-bold text-primary">RJ Tech Online Storefront</span>
           </div>
         </div>
       </footer>

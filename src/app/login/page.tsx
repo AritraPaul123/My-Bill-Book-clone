@@ -4,8 +4,8 @@ import { AuthShell } from "@/features/auth/components/auth-shell"
 import { LoginForm } from "@/features/auth/components/login-form"
 
 export const metadata: Metadata = {
-  title: "Sign In | myBillBook",
-  description: "Sign in to your myBillBook GST billing, inventory, and payroll workspace.",
+  title: "Sign In | RJ Tech",
+  description: "Sign in to your RJ Tech GST billing, inventory, and payroll workspace.",
 }
 
 export default function LoginPage() {

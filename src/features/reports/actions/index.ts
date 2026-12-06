@@ -21,7 +21,7 @@ import type {
 } from "../types"
 
 function isAdmin(role: UserRole): boolean {
-  return role === "super_admin" || role === "admin"
+  return role === "main_super_admin" || role === "super_admin" || role === "admin"
 }
 
 // ---------------------------------------------------------------------------

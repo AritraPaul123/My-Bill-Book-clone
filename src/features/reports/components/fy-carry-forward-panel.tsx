@@ -19,7 +19,10 @@ const DEMO_PARTY_CLOSINGS = [
 export function FYCarryForwardPanel() {
   const { activeBusiness, activeRole } = useLayoutStore()
   const { accounts } = useOperationsStore()
-  const isAdmin = activeRole === "super_admin" || activeRole === "admin"
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
 
   const [fromFy, setFromFy] = React.useState("FY 2024-25")
   const [toFy, setToFy] = React.useState("FY 2025-26")

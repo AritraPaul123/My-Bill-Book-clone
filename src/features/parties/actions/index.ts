@@ -223,7 +223,7 @@ export async function deletePartyAction(
 
     const { error: rpcError } = await supabase.rpc("soft_delete_record", {
       p_org_id: orgId,
-      p_table_name: "parties",
+      p_table: "parties",
       p_record_id: partyId,
       p_reason: cleanReason,
     })

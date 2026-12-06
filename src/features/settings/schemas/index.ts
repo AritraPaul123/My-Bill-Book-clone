@@ -33,9 +33,11 @@ export const InviteStaffSchema = z.object({
   email: z.string().email("Valid email is required"),
   phone: z.string().min(10, "Phone number required"),
   role: z.enum([
+    "main_super_admin",
     "super_admin",
     "admin",
     "partner",
+    "store_manager",
     "stock_manager",
     "salesman",
     "delivery_boy",
@@ -43,6 +45,8 @@ export const InviteStaffSchema = z.object({
   staffCategoryId: z.string().optional().nullable(),
   baseSalary: z.number().min(0).default(0),
   hourlyRate: z.number().min(0).default(0),
+  canViewSuperAdmin: z.boolean().optional(),
+  isActive: z.boolean().optional(),
 })
 
 export type InviteStaffFormValues = z.infer<typeof InviteStaffSchema>

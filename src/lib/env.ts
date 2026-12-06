@@ -181,7 +181,7 @@ export function validateStartupEnv(options?: {
     missingRequired.length > 0
   ) {
     throw new Error(
-      `[myBillBook Startup Env Validation Failed] Missing required environment variables: ${missingRequired.join(", ")}`
+      `[RJ Tech Startup Env Validation Failed] Missing required environment variables: ${missingRequired.join(", ")}`
     )
   }
 

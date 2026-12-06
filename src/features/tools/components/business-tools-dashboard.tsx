@@ -149,7 +149,7 @@ export function BusinessToolsDashboard() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = `mybillbook-${importEntity}-template.csv`
+    a.download = `rj-tech-${importEntity}-template.csv`
     a.click()
     URL.revokeObjectURL(url)
   }

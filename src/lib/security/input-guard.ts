@@ -22,7 +22,8 @@ const MAX_GST_RATE = 28
  * Admins & Super Admins can grant up to 100%; Partners up to 50%; Salesmen up to 25%.
  */
 export function getMaxDiscountPctForRole(role?: UserRole | null): number {
-  if (!role || role === "super_admin" || role === "admin") return 100
+  if (!role || role === "main_super_admin" || role === "super_admin" || role === "admin") return 100
+  if (role === "store_manager") return 30
   if (role === "partner") return 50
   return 25
 }

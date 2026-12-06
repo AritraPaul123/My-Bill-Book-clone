@@ -1,9 +1,11 @@
 import { z } from "zod"
 
 export const UserRoleSchema = z.enum([
+  "main_super_admin",
   "super_admin",
   "admin",
   "partner",
+  "store_manager",
   "stock_manager",
   "salesman",
   "delivery_boy",

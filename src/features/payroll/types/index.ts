@@ -108,6 +108,7 @@ export interface StaffMember {
   id: string
   orgId: string
   name: string
+  email?: string
   role: UserRole
   phone: string
   designation: string
@@ -116,6 +117,7 @@ export interface StaffMember {
   hourlyRate: number
   shiftId?: string
   isActive: boolean
+  inviteToken?: string
   payoutAccount?: StaffPayoutAccount
 }
 

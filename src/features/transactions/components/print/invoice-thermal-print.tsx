@@ -190,7 +190,7 @@ export function InvoiceThermalPrint({
         <div className="t-line" />
         <div className="t-center" style={{ fontSize: 9 }}>Thank you! Visit again!</div>
         <div className="t-center" style={{ fontSize: 7, color: "#666", marginTop: 4 }}>
-          Powered by myBillBook
+          Powered by RJ Tech
         </div>
       </div>
     </>

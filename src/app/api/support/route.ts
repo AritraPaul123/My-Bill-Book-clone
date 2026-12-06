@@ -62,8 +62,8 @@ function getOrSeedDemoTickets(orgId: string): SupportTicketRecord[] {
             id: "msg-welcome-1",
             ticketId: "tkt-welcome-1",
             senderType: "agent",
-            senderName: "myBillBook Support Desk",
-            body: "👋 Welcome to myBillBook Priority Support! Ask anything about GST E-Invoicing (IRN/QR), 80mm thermal POS printing, geofenced staff payroll, or role-based price masking — your messages are persisted and queued for our support team.",
+            senderName: "RJ Tech Support Desk",
+            body: "👋 Welcome to RJ Tech Priority Support! Ask anything about GST E-Invoicing (IRN/QR), 80mm thermal POS printing, geofenced staff payroll, or role-based price masking — your messages are persisted and queued for our support team.",
             createdAt: now,
           },
         ],
@@ -87,7 +87,7 @@ function generateTriageReply(text: string, ticketNo: string): string {
   if (q.includes("pwa") || q.includes("install") || q.includes("offline") || q.includes("mobile")) {
     return `Logged under ${ticketNo}. Click the Download App icon in the top bar to open PWA Diagnostics — on Android Chrome/Edge use "Install App Now"; on iOS Safari tap Share → "Add to Home Screen".`
   }
-  return `Thanks! Your message has been logged under ${ticketNo} and routed to a myBillBook specialist (avg response < 2 mins). You can also tap "Escalate on WhatsApp" below for immediate voice/WhatsApp assistance.`
+  return `Thanks! Your message has been logged under ${ticketNo} and routed to a RJ Tech specialist (avg response < 2 mins). You can also tap "Escalate on WhatsApp" below for immediate voice/WhatsApp assistance.`
 }
 
 async function notifySupportWebhook(event: Record<string, unknown>) {
@@ -190,7 +190,7 @@ export async function POST(request: NextRequest) {
         }
       }
       await notifySupportWebhook({
-        text: `[myBillBook Feedback] (${userName}): ${message}`,
+        text: `[RJ Tech Feedback] (${userName}): ${message}`,
         orgId,
         type: "feedback",
       })
@@ -250,7 +250,7 @@ export async function POST(request: NextRequest) {
                   ticket_id: tkt.id,
                   org_id: orgId,
                   sender_type: "agent",
-                  sender_name: "myBillBook Support Desk",
+                  sender_name: "RJ Tech Support Desk",
                   body: replyBody,
                 },
               ])
@@ -313,7 +313,7 @@ export async function POST(request: NextRequest) {
             id: `msg-${Date.now() + 1}-a`,
             ticketId,
             senderType: "agent",
-            senderName: "myBillBook Support Desk",
+            senderName: "RJ Tech Support Desk",
             body: replyBody,
             createdAt: new Date(Date.now() + 400).toISOString(),
           },
@@ -361,7 +361,7 @@ export async function POST(request: NextRequest) {
               ticket_id: ticketId,
               org_id: orgId,
               sender_type: "agent",
-              sender_name: "myBillBook Support Desk",
+              sender_name: "RJ Tech Support Desk",
               body: replyBody,
             },
           ])
@@ -404,7 +404,7 @@ export async function POST(request: NextRequest) {
         id: `msg-${Date.now() + 1}-a`,
         ticketId,
         senderType: "agent",
-        senderName: "myBillBook Support Desk",
+        senderName: "RJ Tech Support Desk",
         body: replyBody,
         createdAt: new Date(Date.now() + 400).toISOString(),
       },

@@ -1,14 +1,22 @@
 "use client"
 
 import * as React from "react"
-import { Plus, ShoppingCart, TrendingDown, Clock, X, Filter } from "lucide-react"
+import { Plus, ShoppingCart, Clock, X, ArchiveRestore, CheckCircle2, AlertTriangle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { formatINR } from "@/lib/utils"
 import { useLayoutStore } from "@/components/layout/layout-store"
 import { PurchasesTable } from "@/features/transactions/components/purchases-table"
 import { PurchaseBillForm } from "@/features/transactions/components/purchase-bill-form"
-import { getPurchaseBillsAction } from "@/features/transactions/actions/purchases"
-import type { PurchaseBill, PurchaseType, InvoiceStatus, PurchaseSummaryStats } from "@/features/transactions/types"
+import {
+  getPurchaseBillsAction,
+  deletePurchaseBillAction,
+} from "@/features/transactions/actions/purchases"
+import { RecycleBinModal } from "@/features/backups/components/recycle-bin-modal"
+import {
+  applyRecoveryDelta,
+  useRecycleBinStore,
+} from "@/features/backups/hooks/use-recycle-bin-store"
+import type { PurchaseBill, PurchaseType, InvoiceStatus } from "@/features/transactions/types"
 
 const TYPE_FILTERS: { value: PurchaseType | "all"; label: string }[] = [
   { value: "all", label: "All" },
@@ -27,15 +35,23 @@ const STATUS_FILTERS: { value: InvoiceStatus | "all"; label: string }[] = [
 ]
 
 export default function PurchasesPage() {
-  const { activeBusiness } = useLayoutStore()
+  const { activeBusiness, activeRole } = useLayoutStore()
   const orgId = activeBusiness.id
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
+  const isRealOrg = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)
+  const { buckets, ensureHydrated, archiveRecords } = useRecycleBinStore()
+
   const [bills, setBills] = React.useState<PurchaseBill[]>([])
-  const [stats, setStats] = React.useState<PurchaseSummaryStats | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [typeFilter, setTypeFilter] = React.useState("all")
   const [statusFilter, setStatusFilter] = React.useState("all")
   const [showCreateForm, setShowCreateForm] = React.useState(false)
   const [createType, setCreateType] = React.useState<PurchaseType>("purchase_bill")
+  const [showRecycleBin, setShowRecycleBin] = React.useState(false)
+  const [banner, setBanner] = React.useState<{ type: "ok" | "err"; text: string } | null>(null)
 
   const load = React.useCallback(async () => {
     setLoading(true)
@@ -44,11 +60,69 @@ export default function PurchasesPage() {
       status: statusFilter !== "all" ? statusFilter : undefined,
     })
     setBills(result.data)
-    setStats(result.stats)
     setLoading(false)
   }, [orgId, typeFilter, statusFilter])
 
-  React.useEffect(() => { load() }, [load])
+  React.useEffect(() => {
+    ensureHydrated(orgId, isRealOrg)
+    load()
+  }, [load, ensureHydrated, orgId, isRealOrg])
+
+  const activeBills = React.useMemo(() => {
+    const merged = isRealOrg
+      ? bills
+      : applyRecoveryDelta(buckets[orgId], "purchase_bills", bills)
+    return merged.filter((b) => {
+      if (typeFilter !== "all" && b.purchaseType !== typeFilter) return false
+      if (statusFilter !== "all" && b.status !== statusFilter) return false
+      return true
+    })
+  }, [isRealOrg, bills, buckets, orgId, typeFilter, statusFilter])
+
+  const stats = React.useMemo(
+    () => ({
+      totalBills: activeBills.length,
+      totalAmount: activeBills.reduce((s, b) => s + b.totalAmount, 0),
+      totalPaid: activeBills.reduce((s, b) => s + b.amountPaid, 0),
+      totalDue: activeBills.reduce((s, b) => s + b.balanceDue, 0),
+    }),
+    [activeBills]
+  )
+
+  const deletedBillsCount = React.useMemo(
+    () =>
+      (buckets[orgId]?.records ?? []).filter((r) => r.entityTable === "purchase_bills")
+        .length,
+    [buckets, orgId]
+  )
+
+  const handleDeleteBill = async (bill: PurchaseBill) => {
+    if (!isAdmin) return
+    const ok = window.confirm(
+      `Soft-delete purchase bill "${bill.billNo}"? Stock & supplier balance will be reversed safely, and you can restore it anytime from the Recycle Bin.`
+    )
+    if (!ok) return
+    const res = await deletePurchaseBillAction(orgId, bill.id, "Deleted from Purchases", activeRole)
+    if (!res.success) {
+      setBanner({ type: "err", text: res.error ?? "Failed to delete purchase bill." })
+      return
+    }
+    archiveRecords(orgId, [
+      {
+        id: bill.id,
+        orgId,
+        entityTable: "purchase_bills",
+        entityLabel: `${bill.billNo}${bill.partyName ? ` (${bill.partyName})` : ""}`,
+        amountOrStockSummary: `${formatINR(bill.totalAmount)} • Purchase Bill`,
+        deletedAt: new Date().toISOString(),
+        deletedBy: activeRole === "super_admin" ? "Super Admin" : "Admin",
+        deleteReason: "Deleted from Purchases",
+        payload: bill,
+      },
+    ])
+    setBills((prev) => prev.filter((b) => b.id !== bill.id))
+    setBanner({ type: "ok", text: `Moved "${bill.billNo}" to Recycle Bin.` })
+  }
 
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
@@ -64,6 +138,17 @@ export default function PurchasesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRecycleBin(true)}
+              className="h-8 gap-1.5 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600" />
+              Recycle Bin{deletedBillsCount > 0 ? ` (${deletedBillsCount})` : ""}
+            </Button>
+          )}
           {TYPE_FILTERS.slice(1).map((t) => (
             <Button
               key={t.value}
@@ -77,6 +162,28 @@ export default function PurchasesPage() {
           ))}
         </div>
       </div>
+
+      {banner && (
+        <div
+          className={`rounded-lg border px-4 py-2.5 text-xs flex items-center justify-between ${
+            banner.type === "ok"
+              ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+              : "border-red-300 bg-red-50 text-red-900"
+          }`}
+        >
+          <span className="flex items-center gap-2 font-medium">
+            {banner.type === "ok" ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 text-red-600" />
+            )}
+            {banner.text}
+          </span>
+          <button type="button" onClick={() => setBanner(null)}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Stats */}
       {stats && (
@@ -164,9 +271,31 @@ export default function PurchasesPage() {
             <Clock className="h-5 w-5 animate-spin mr-2" /> Loading…
           </div>
         ) : (
-          <PurchasesTable data={bills} />
+          <PurchasesTable
+            data={activeBills}
+            onDelete={isAdmin ? handleDeleteBill : undefined}
+          />
         )}
       </div>
+
+      <RecycleBinModal
+        isOpen={showRecycleBin}
+        onClose={() => setShowRecycleBin(false)}
+        orgId={orgId}
+        callerRole={activeRole}
+        defaultTableFilter="purchase_bills"
+        onRestored={async (rec) => {
+          if (rec.entityTable === "purchase_bills" && rec.payload && !isRealOrg) {
+            const restored = rec.payload as PurchaseBill
+            setBills((prev) =>
+              prev.some((b) => b.id === restored.id) ? prev : [restored, ...prev]
+            )
+          }
+          if (isRealOrg) {
+            await load()
+          }
+        }}
+      />
     </div>
   )
 }

@@ -32,6 +32,7 @@ export async function getAutomatedBillsAction(
       .from("automated_bills")
       .select(`*, parties(name)`)
       .eq("org_id", orgId)
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
 
     if (error) throw error

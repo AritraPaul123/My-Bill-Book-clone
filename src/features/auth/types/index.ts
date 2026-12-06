@@ -25,6 +25,7 @@ export interface InvitationPreview {
   expiresAt?: string
   createdAt?: string
   isDemo?: boolean
+  isRegisteredUser?: boolean
 }
 
 export interface AuthActionResult<T = undefined> {

@@ -1,12 +1,12 @@
 /**
- * myBillBook Production Service Worker (v2)
+ * RJ Tech Production Service Worker (v2)
  * Caching Strategy:
  *  - API routes (/api/*) & Supabase endpoints: Network-Only (NEVER cache live financial/RBAC payloads)
  *  - HTML Navigations: Network-First with Cache Fallback -> /offline page when unreachable
  *  - Static Assets (/_next/static/*, icons, fonts, CSS, JS): Stale-While-Revalidate
  */
 
-const CACHE_NAME = "mybillbook-shell-v2"
+const CACHE_NAME = "rjtech-shell-v3"
 const OFFLINE_URL = "/offline"
 
 const PRECACHE_ASSETS = [

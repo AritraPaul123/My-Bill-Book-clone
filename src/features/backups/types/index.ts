@@ -3,13 +3,15 @@ export type BackupFrequency = "hourly" | "daily" | "weekly"
 export type BackupTriggerType = "manual" | "scheduled" | "pre_restore"
 
 export type SoftDeletableTable =
-  | "invoices"
   | "items"
+  | "categories"
   | "parties"
-  | "expenses"
+  | "invoices"
   | "purchase_bills"
+  | "expenses"
   | "automated_bills"
   | "cheques"
+  | "staff_invitations"
 
 export type AuditActionType =
   | "INSERT"
@@ -62,6 +64,11 @@ export interface SoftDeletedRecord {
   deletedAt: string
   deletedBy: string
   deleteReason: string
+  /**
+   * Optional full snapshot of the deleted object so instant client/Demo-Mode
+   * recovery reconstructs every field accurately across routes.
+   */
+  payload?: unknown
 }
 
 export interface AuditLogEntry {

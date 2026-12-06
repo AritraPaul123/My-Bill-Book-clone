@@ -7,8 +7,8 @@ import {
 } from "@/features/auth/actions"
 
 export const metadata: Metadata = {
-  title: "Accept Team Invitation | myBillBook",
-  description: "Accept your organization invitation and join your myBillBook team.",
+  title: "Accept Team Invitation | RJ Tech",
+  description: "Accept your organization invitation and join your RJ Tech team.",
 }
 
 export default async function InviteAcceptPage({

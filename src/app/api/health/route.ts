@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   return NextResponse.json(
     {
       status: healthy ? "ok" : "degraded",
-      service: "myBillBook",
+      service: "RJ Tech",
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.floor((Date.now() - PROCESS_STARTED_AT) / 1000),
       responseMs: Date.now() - started,

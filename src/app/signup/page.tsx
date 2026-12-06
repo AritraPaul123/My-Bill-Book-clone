@@ -4,7 +4,7 @@ import { AuthShell } from "@/features/auth/components/auth-shell"
 import { SignUpForm } from "@/features/auth/components/signup-form"
 
 export const metadata: Metadata = {
-  title: "Create Account | myBillBook",
+  title: "Create Account | RJ Tech",
   description: "Create your Indian GST billing, inventory, and multi-user business account.",
 }
 

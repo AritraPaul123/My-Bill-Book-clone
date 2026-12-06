@@ -200,7 +200,7 @@ export function InvoicePDFDownload({
             )}
 
             <View style={styles.footer}>
-              <Text>This is a computer-generated document. Powered by myBillBook.</Text>
+              <Text>This is a computer-generated document. Powered by RJ Tech.</Text>
             </View>
           </Page>
         </Document>

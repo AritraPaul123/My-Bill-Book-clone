@@ -1,8 +1,10 @@
 "use server"
 
 import { createClient } from "@/lib/supabase/server"
-import { ROLE_GROUPS, verifyServerOrgRole } from "@/lib/security/rbac-guard"
+import { revalidatePath } from "next/cache"
+import { isRealOrgUuid, ROLE_GROUPS, verifyServerOrgRole } from "@/lib/security/rbac-guard"
 import { validatePositiveAmount } from "@/lib/security/input-guard"
+import type { UserRole } from "@/components/layout/layout-store"
 import type { ExpenseCategory } from "../types"
 import type { PaymentMode } from "@/features/transactions/types"
 
@@ -92,6 +94,57 @@ export async function createExpenseAction(payload: {
       totalAmount,
       gstAmount,
       fallback: true,
+    }
+  }
+}
+
+/**
+ * Soft-delete an Expense entry (Admin-only, refunds linked account & recoverable in Recycle Bin).
+ */
+export async function deleteExpenseAction(
+  orgId: string,
+  expenseId: string,
+  reason = "Deleted from Expenses",
+  callerRole?: UserRole
+): Promise<{ success: boolean; error?: string }> {
+  const authCheck = await verifyServerOrgRole(orgId, ROLE_GROUPS.ADMIN_ONLY, {
+    demoRole: callerRole,
+    actionLabel: "delete business expenses",
+  })
+  if (!authCheck.allowed) {
+    return { success: false, error: authCheck.error }
+  }
+
+  if (!isRealOrgUuid(orgId) || !isRealOrgUuid(expenseId)) {
+    return { success: true }
+  }
+
+  try {
+    const supabase = await createClient()
+    const cleanReason = reason.trim() || "Deleted from Expenses"
+    const { error } = await supabase.rpc("soft_delete_record", {
+      p_org_id: orgId,
+      p_table: "expenses",
+      p_record_id: expenseId,
+      p_reason: cleanReason,
+    })
+    if (error) {
+      const { error: updErr } = await supabase
+        .from("expenses")
+        .update({
+          deleted_at: new Date().toISOString(),
+          delete_reason: cleanReason,
+        })
+        .eq("id", expenseId)
+        .eq("org_id", orgId)
+      if (updErr) return { success: false, error: updErr.message }
+    }
+    revalidatePath("/expenses")
+    return { success: true }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to delete expense",
     }
   }
 }

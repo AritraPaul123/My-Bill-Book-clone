@@ -218,7 +218,7 @@ export function SupportChatSheet() {
 
   const openWhatsAppEscalation = () => {
     const msg = encodeURIComponent(
-      `Hi myBillBook Support! Business: ${activeBusiness.name} (${activeBusiness.gstin ?? "Unregistered"}). Ticket: ${activeTicket?.ticketNo ?? "New Inquiry"}. I need assistance.`
+      `Hi RJ Tech Support! Business: ${activeBusiness.name} (${activeBusiness.gstin ?? "Unregistered"}). Ticket: ${activeTicket?.ticketNo ?? "New Inquiry"}. I need assistance.`
     )
     window.open(`https://wa.me/?text=${msg}`, "_blank", "noopener,noreferrer")
   }
@@ -235,7 +235,7 @@ export function SupportChatSheet() {
                   <Headphones className="h-5 w-5" />
                 </div>
                 <div>
-                  <SheetTitle className="text-base">myBillBook Live Support</SheetTitle>
+                  <SheetTitle className="text-base">RJ Tech Live Support</SheetTitle>
                   <SheetDescription className="text-xs flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" />
                     Online • {webhookConfigured ? "Webhook Connected" : "DB Persisted"}

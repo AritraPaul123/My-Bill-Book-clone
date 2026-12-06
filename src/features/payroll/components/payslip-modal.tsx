@@ -201,7 +201,7 @@ export function PayslipModal({
           </div>
 
           <div className="text-center text-[10px] text-slate-400 pt-2">
-            System-generated payslip from myBillBook Automated Payroll Engine.
+            System-generated payslip from RJ Tech Automated Payroll Engine.
           </div>
         </div>
       </div>

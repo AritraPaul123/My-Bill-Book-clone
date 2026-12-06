@@ -21,20 +21,25 @@ import {
   Plus,
   Tag,
   Hash,
+  Trash2,
 } from "lucide-react"
 
 interface CategoryManagerProps {
   categories: CategoryNode[]
   isOpen: boolean
+  isAdmin?: boolean
   onClose: () => void
   onSaveCategory: (values: CategoryFormValues) => Promise<void>
+  onDeleteCategory?: (node: CategoryNode) => Promise<void>
 }
 
 export function CategoryManagerModal({
   categories,
   isOpen,
+  isAdmin = false,
   onClose,
   onSaveCategory,
+  onDeleteCategory,
 }: CategoryManagerProps) {
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(new Set())
   const [selectedParentId, setSelectedParentId] = React.useState<string | null>(null)
@@ -130,23 +135,37 @@ export function CategoryManagerModal({
                   )}
                 </div>
 
-                {depth < 2 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      handleSelectParent(
-                        node.id,
-                        `${node.name} (${depth === 0 ? "Subcategory" : "3rd-Level Code"})`
-                      )
-                    }
-                    className="h-7 text-xs px-2 gap-1 text-muted-foreground hover:text-foreground"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Child
-                  </Button>
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {depth < 2 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        handleSelectParent(
+                          node.id,
+                          `${node.name} (${depth === 0 ? "Subcategory" : "3rd-Level Code"})`
+                        )
+                      }
+                      className="h-7 text-xs px-2 gap-1 text-muted-foreground hover:text-foreground"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Child
+                    </Button>
+                  )}
+                  {isAdmin && onDeleteCategory && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onDeleteCategory(node)}
+                      className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                      title="Move Category to Recycle Bin"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
               </div>
 
               {hasChildren && isExpanded && (

@@ -15,7 +15,7 @@ export default function OfflinePage() {
         <div className="space-y-1.5">
           <h1 className="text-xl font-bold">You&apos;re Currently Offline</h1>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            myBillBook cannot reach the server right now. Check your internet connection and retry — financial writes are paused offline to prevent ledger or stock drift.
+            RJ Tech cannot reach the server right now. Check your internet connection and retry — financial writes are paused offline to prevent ledger or stock drift.
           </p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">

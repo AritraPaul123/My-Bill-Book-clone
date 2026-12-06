@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { ColumnDef } from "@tanstack/react-table"
-import { ArrowUpDown, Eye, Printer, FileText } from "lucide-react"
+import { ArrowUpDown, Eye, Printer, FileText, Trash2 } from "lucide-react"
 import { DataTable } from "@/components/ui/data-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -26,9 +26,10 @@ interface PurchasesTableProps {
   data: PurchaseBill[]
   onView?: (bill: PurchaseBill) => void
   onPrint?: (bill: PurchaseBill) => void
+  onDelete?: (bill: PurchaseBill) => void
 }
 
-export function PurchasesTable({ data, onView, onPrint }: PurchasesTableProps) {
+export function PurchasesTable({ data, onView, onPrint, onDelete }: PurchasesTableProps) {
   const columns: ColumnDef<PurchaseBill>[] = [
     {
       accessorKey: "billNo",
@@ -131,6 +132,17 @@ export function PurchasesTable({ data, onView, onPrint }: PurchasesTableProps) {
           <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => onPrint?.(row.original)} title="Print">
             <Printer className="h-3.5 w-3.5" />
           </Button>
+          {onDelete && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+              onClick={() => onDelete(row.original)}
+              title="Move Purchase Bill to Recycle Bin"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
         </div>
       ),
     },

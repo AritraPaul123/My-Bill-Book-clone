@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next"
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "myBillBook — Enterprise GST Billing & ERP",
-    short_name: "myBillBook",
+    name: "RJ Tech — Multi-Tenant SaaS Billing & Inventory Platform",
+    short_name: "RJ Tech",
     description:
-      "Multi-user Indian GST billing, POS retail checkout, inventory, payroll, and accounting PWA.",
+      "Multi-level SaaS billing, inventory, multi-branch retailer, and territory management platform.",
     start_url: "/",
     scope: "/",
     display: "standalone",

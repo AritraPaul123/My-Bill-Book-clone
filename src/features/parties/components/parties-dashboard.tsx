@@ -1,36 +1,41 @@
 "use client"
 
 import * as React from "react"
-import { Party, PartyType, CustomerTier } from "../types"
+import { Party } from "../types"
 import { PartiesTable } from "./parties-table"
 import { PartyFormModal } from "./party-form-modal"
 import { PartyLedgerModal } from "./party-ledger-modal"
 import { LoyaltyLedgerModal } from "./loyalty-ledger-modal"
 import { PartyFormValues } from "../schemas"
 import { savePartyAction, deletePartyAction, adjustLoyaltyPointsAction } from "../actions"
+import { RecycleBinModal } from "@/features/backups/components/recycle-bin-modal"
+import { useRecycleBinStore } from "@/features/backups/hooks/use-recycle-bin-store"
 import { useLayoutStore } from "@/components/layout/layout-store"
 import { formatINR } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   Users,
   UserPlus,
   ArrowDownLeft,
   ArrowUpRight,
   Award,
-  Crown,
   RotateCcw,
   Filter,
+  ArchiveRestore,
 } from "lucide-react"
 
 interface PartiesDashboardProps {
   initialParties: Party[]
   orgId: string
+  onPersistDemoParties?: (parties: Party[]) => void
+  onRefreshLive?: () => Promise<void> | void
 }
 
 export function PartiesDashboard({
   initialParties,
   orgId,
+  onPersistDemoParties,
+  onRefreshLive,
 }: PartiesDashboardProps) {
   const [parties, setParties] = React.useState<Party[]>(initialParties)
   React.useEffect(() => {
@@ -39,7 +44,9 @@ export function PartiesDashboard({
   const [isFormModalOpen, setIsFormModalOpen] = React.useState(false)
   const [isLedgerModalOpen, setIsLedgerModalOpen] = React.useState(false)
   const [isLoyaltyModalOpen, setIsLoyaltyModalOpen] = React.useState(false)
+  const [isRecycleBinOpen, setIsRecycleBinOpen] = React.useState(false)
   const [selectedParty, setSelectedParty] = React.useState<Party | null>(null)
+  const { buckets, archiveRecords } = useRecycleBinStore()
 
   // Filtering States
   const [typeFilter, setTypeFilter] = React.useState<string>("all")
@@ -102,12 +109,28 @@ export function PartiesDashboard({
   }, [parties])
 
   const { activeRole } = useLayoutStore()
-  const isAdmin = activeRole === "super_admin" || activeRole === "admin"
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
   const [banner, setBanner] = React.useState<{ type: "ok" | "err"; text: string } | null>(null)
+
+  const deletedPartiesCount = React.useMemo(
+    () => (buckets[orgId]?.records ?? []).filter((r) => r.entityTable === "parties").length,
+    [buckets, orgId]
+  )
+
+  const syncParties = (updater: (prev: Party[]) => Party[]) => {
+    setParties((prev) => {
+      const next = updater(prev)
+      onPersistDemoParties?.(next)
+      return next
+    })
+  }
 
   const notify = (type: "ok" | "err", text: string) => {
     setBanner({ type, text })
-    setTimeout(() => setBanner(null), 4000)
+    setTimeout(() => setBanner(null), 5000)
   }
 
   const handleSaveParty = async (values: PartyFormValues) => {
@@ -117,13 +140,14 @@ export function PartiesDashboard({
       return
     }
     if (res.data) {
-      setParties((prev) => {
+      syncParties((prev) => {
         if (values.id) {
           return prev.map((p) => (p.id === values.id ? res.data! : p))
         } else {
           return [res.data!, ...prev]
         }
       })
+      await onRefreshLive?.()
       notify("ok", `Saved "${res.data.name}" successfully.`)
     }
   }
@@ -138,7 +162,7 @@ export function PartiesDashboard({
         ? `\n\nNote: This party still has an outstanding balance of ${formatINR(Math.abs(party.currentBalance))}.`
         : ""
     const ok = window.confirm(
-      `Soft-delete "${party.name}"?${balWarning}\n\nTheir historical invoices & ledger stay safe, and you can restore them anytime from Settings → Recycle Bin.`
+      `Soft-delete "${party.name}"?${balWarning}\n\nTheir historical invoices & ledger stay safe, and you can restore them anytime from the Recycle Bin.`
     )
     if (!ok) return
 
@@ -147,8 +171,23 @@ export function PartiesDashboard({
       notify("err", res.error ?? "Failed to delete party.")
       return
     }
-    setParties((prev) => prev.filter((p) => p.id !== party.id))
-    notify("ok", `Moved "${party.name}" to Recycle Bin.`)
+
+    archiveRecords(orgId, [
+      {
+        id: party.id,
+        orgId,
+        entityTable: "parties",
+        entityLabel: `${party.name} (${party.type})`,
+        amountOrStockSummary: `Balance: ${formatINR(party.currentBalance)}`,
+        deletedAt: new Date().toISOString(),
+        deletedBy: activeRole === "super_admin" ? "Super Admin" : "Admin",
+        deleteReason: "Deleted from Parties Management",
+        payload: party,
+      },
+    ])
+
+    syncParties((prev) => prev.filter((p) => p.id !== party.id))
+    notify("ok", `Moved "${party.name}" to Recycle Bin. Click Recycle Bin to recover anytime.`)
   }
 
   const handleAdjustLoyalty = async (
@@ -195,17 +234,31 @@ export function PartiesDashboard({
           </p>
         </div>
 
-        <Button
-          size="sm"
-          onClick={() => {
-            setSelectedParty(null)
-            setIsFormModalOpen(true)
-          }}
-          className="gap-1.5 h-9 text-xs"
-        >
-          <UserPlus className="h-4 w-4" />
-          Add Customer / Supplier
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsRecycleBinOpen(true)}
+              className="gap-1.5 h-9 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <ArchiveRestore className="h-4 w-4 text-emerald-600" />
+              Recycle Bin{deletedPartiesCount > 0 ? ` (${deletedPartiesCount})` : ""}
+            </Button>
+          )}
+
+          <Button
+            size="sm"
+            onClick={() => {
+              setSelectedParty(null)
+              setIsFormModalOpen(true)
+            }}
+            className="gap-1.5 h-9 text-xs"
+          >
+            <UserPlus className="h-4 w-4" />
+            Add Customer / Supplier
+          </Button>
+        </div>
       </div>
 
       {/* Metric Cards */}
@@ -399,6 +452,24 @@ export function PartiesDashboard({
         onClose={() => setIsLoyaltyModalOpen(false)}
         party={selectedParty}
         onAdjustPoints={handleAdjustLoyalty}
+      />
+
+      {/* Parties Recycle Bin Modal */}
+      <RecycleBinModal
+        isOpen={isRecycleBinOpen}
+        onClose={() => setIsRecycleBinOpen(false)}
+        orgId={orgId}
+        callerRole={activeRole}
+        defaultTableFilter="parties"
+        onRestored={async (rec) => {
+          if (rec.entityTable === "parties" && rec.payload) {
+            const restored = rec.payload as Party
+            syncParties((prev) =>
+              prev.some((p) => p.id === restored.id) ? prev : [restored, ...prev]
+            )
+          }
+          await onRefreshLive?.()
+        }}
       />
     </div>
   )

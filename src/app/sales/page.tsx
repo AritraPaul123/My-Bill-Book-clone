@@ -3,12 +3,17 @@
 import * as React from "react"
 import {
   Plus, FileText, TrendingUp, Clock, AlertCircle,
-  Printer, Share2, X, Ban, Trash2, CheckCircle2, AlertTriangle, ShieldAlert,
+  Printer, Share2, X, Ban, Trash2, CheckCircle2, AlertTriangle, ShieldAlert, ArchiveRestore,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { formatINR } from "@/lib/utils"
 import { useLayoutStore } from "@/components/layout/layout-store"
+import { RecycleBinModal } from "@/features/backups/components/recycle-bin-modal"
+import {
+  applyRecoveryDelta,
+  useRecycleBinStore,
+} from "@/features/backups/hooks/use-recycle-bin-store"
 import { SalesTable } from "@/features/transactions/components/sales-table"
 import { SalesInvoiceForm } from "@/features/transactions/components/sales-invoice-form"
 import { InvoiceA4Print } from "@/features/transactions/components/print/invoice-a4-print"
@@ -60,10 +65,18 @@ function computeStats(list: Invoice[]): SalesSummaryStats {
 }
 
 export default function SalesPage() {
-  const { activeBusiness } = useLayoutStore()
+  const { activeBusiness, activeRole } = useLayoutStore()
   const orgId = activeBusiness.id
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
+  const isRealOrg = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)
+  const { buckets, ensureHydrated, archiveRecords } = useRecycleBinStore()
+
   const [invoices, setInvoices] = React.useState<Invoice[]>([])
   const [loading, setLoading] = React.useState(true)
+  const [showRecycleBin, setShowRecycleBin] = React.useState(false)
 
   // Filters
   const [typeFilter, setTypeFilter] = React.useState<string>("all")
@@ -99,17 +112,30 @@ export default function SalesPage() {
     setLoading(false)
   }, [orgId, typeFilter, statusFilter, dateFrom, dateTo])
 
-  React.useEffect(() => { loadInvoices() }, [loadInvoices])
+  React.useEffect(() => {
+    ensureHydrated(orgId, isRealOrg)
+    loadInvoices()
+  }, [loadInvoices, ensureHydrated, orgId, isRealOrg])
+
+  const activeInvoices = React.useMemo(
+    () => (isRealOrg ? invoices : applyRecoveryDelta(buckets[orgId], "invoices", invoices)),
+    [isRealOrg, invoices, buckets, orgId]
+  )
+
+  const deletedInvoicesCount = React.useMemo(
+    () => (buckets[orgId]?.records ?? []).filter((r) => r.entityTable === "invoices").length,
+    [buckets, orgId]
+  )
 
   const filteredInvoices = React.useMemo(() => {
-    return invoices.filter((inv) => {
+    return activeInvoices.filter((inv) => {
       if (typeFilter !== "all" && inv.invoiceType !== typeFilter) return false
       if (statusFilter !== "all" && inv.status !== statusFilter) return false
       if (dateFrom && inv.invoiceDate < dateFrom) return false
       if (dateTo && inv.invoiceDate > dateTo) return false
       return true
     })
-  }, [invoices, typeFilter, statusFilter, dateFrom, dateTo])
+  }, [activeInvoices, typeFilter, statusFilter, dateFrom, dateTo])
 
   const stats = React.useMemo(() => computeStats(filteredInvoices), [filteredInvoices])
 
@@ -151,6 +177,19 @@ export default function SalesPage() {
     setMutating(true)
     const receipt = await deleteSalesInvoiceAction(deleteTarget.id, deleteTarget)
     if (receipt.success) {
+      archiveRecords(orgId, [
+        {
+          id: deleteTarget.id,
+          orgId,
+          entityTable: "invoices",
+          entityLabel: `${deleteTarget.invoiceNo}${deleteTarget.partyName ? ` (${deleteTarget.partyName})` : ""}`,
+          amountOrStockSummary: `${formatINR(deleteTarget.totalAmount)} • Stock & Ledger Reversed`,
+          deletedAt: new Date().toISOString(),
+          deletedBy: activeRole === "super_admin" ? "Super Admin" : "Admin",
+          deleteReason: "Deleted from Sales page",
+          payload: deleteTarget,
+        },
+      ])
       setInvoices((prev) => prev.filter((inv) => inv.id !== deleteTarget.id))
     }
     setAuditReceipt(receipt)
@@ -172,6 +211,17 @@ export default function SalesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRecycleBin(true)}
+              className="gap-1.5 h-8 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600" />
+              Recycle Bin{deletedInvoicesCount > 0 ? ` (${deletedInvoicesCount})` : ""}
+            </Button>
+          )}
           {INVOICE_TYPE_FILTERS.slice(1).map((t) => (
             <Button
               key={t.value}
@@ -654,6 +704,25 @@ export default function SalesPage() {
           </div>
         </div>
       )}
+
+      <RecycleBinModal
+        isOpen={showRecycleBin}
+        onClose={() => setShowRecycleBin(false)}
+        orgId={orgId}
+        callerRole={activeRole}
+        defaultTableFilter="invoices"
+        onRestored={async (rec) => {
+          if (rec.entityTable === "invoices" && rec.payload && !isRealOrg) {
+            const restored = rec.payload as Invoice
+            setInvoices((prev) =>
+              prev.some((i) => i.id === restored.id) ? prev : [restored, ...prev]
+            )
+          }
+          if (isRealOrg) {
+            await loadInvoices()
+          }
+        }}
+      />
     </div>
   )
 }

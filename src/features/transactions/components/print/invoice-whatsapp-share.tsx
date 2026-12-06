@@ -80,7 +80,7 @@ function composeWhatsAppMessage(invoice: Invoice, orgName: string): string {
     lines.push(`📋 ${invoice.termsConditions}`)
   }
 
-  lines.push(`\n_Powered by myBillBook_`)
+  lines.push(`\n_Powered by RJ Tech_`)
   return lines.join("\n")
 }
 

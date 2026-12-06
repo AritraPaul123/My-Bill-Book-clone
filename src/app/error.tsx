@@ -15,7 +15,7 @@ export default function GlobalError({
   const [eventId, setEventId] = React.useState<string | null>(null)
 
   React.useEffect(() => {
-    console.error("[myBillBook Error Boundary]", error)
+    console.error("[RJ Tech Error Boundary]", error)
     fetch("/api/telemetry/error", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

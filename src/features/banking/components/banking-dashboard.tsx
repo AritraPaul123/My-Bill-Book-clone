@@ -15,6 +15,8 @@ import {
   FileCheck,
   ArrowDownLeft,
   ArrowUpRight,
+  Trash2,
+  ArchiveRestore,
   X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -24,6 +26,8 @@ import { DataTable } from "@/components/ui/data-table"
 import { formatINR } from "@/lib/utils"
 import { useLayoutStore } from "@/components/layout/layout-store"
 import { useOperationsStore } from "../hooks/use-operations-store"
+import { RecycleBinModal } from "@/features/backups/components/recycle-bin-modal"
+import { useRecycleBinStore } from "@/features/backups/hooks/use-recycle-bin-store"
 import {
   BankAccountFormSchema,
   ContraTransferSchema,
@@ -32,11 +36,19 @@ import {
   type ContraTransferFormValues,
   type ChequeFormValues,
 } from "../schemas"
-import { createContraTransferAction, updateChequeStatusAction } from "../actions"
+import {
+  createContraTransferAction,
+  updateChequeStatusAction,
+  deleteChequeAction,
+} from "../actions"
 import type { BankTransaction, ChequeEntry, ChequeStatus } from "../types"
 
 export function BankingDashboard() {
-  const { activeBusiness } = useLayoutStore()
+  const { activeBusiness, activeRole } = useLayoutStore()
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
   const {
     accounts,
     transactions,
@@ -45,13 +57,57 @@ export function BankingDashboard() {
     recordContraTransfer,
     addCheque,
     updateChequeStatus,
+    softDeleteCheque,
   } = useOperationsStore()
+  const { buckets, ensureHydrated, archiveRecords } = useRecycleBinStore()
 
   const [activeTab, setActiveTab] = React.useState<"ledger" | "cheques">("ledger")
   const [selectedAccountId, setSelectedAccountId] = React.useState<string>("all")
   const [showAddAccount, setShowAddAccount] = React.useState(false)
   const [showContraModal, setShowContraModal] = React.useState(false)
   const [showChequeModal, setShowChequeModal] = React.useState(false)
+  const [showRecycleBin, setShowRecycleBin] = React.useState(false)
+
+  React.useEffect(() => {
+    ensureHydrated(activeBusiness.id)
+  }, [activeBusiness.id, ensureHydrated])
+
+  const deletedChequesCount = React.useMemo(
+    () =>
+      (buckets[activeBusiness.id]?.records ?? []).filter(
+        (r) => r.entityTable === "cheques"
+      ).length,
+    [buckets, activeBusiness.id]
+  )
+
+  const handleDeleteCheque = async (chq: ChequeEntry) => {
+    if (!isAdmin) return
+    const ok = window.confirm(
+      `Move Cheque #${chq.chequeNo} (${chq.partyName}) to Recycle Bin? You can restore it anytime.`
+    )
+    if (!ok) return
+    const res = await deleteChequeAction(
+      activeBusiness.id,
+      chq.id,
+      "Deleted from Cheques",
+      activeRole
+    )
+    if (!res.success) return
+    softDeleteCheque(chq.id)
+    archiveRecords(activeBusiness.id, [
+      {
+        id: chq.id,
+        orgId: activeBusiness.id,
+        entityTable: "cheques",
+        entityLabel: `Cheque #${chq.chequeNo} (${chq.partyName})`,
+        amountOrStockSummary: `${formatINR(chq.amount)} • ${chq.direction === "received" ? "Received" : "Issued"}`,
+        deletedAt: new Date().toISOString(),
+        deletedBy: activeRole === "super_admin" ? "Super Admin" : "Admin",
+        deleteReason: "Deleted from Cheques",
+        payload: chq,
+      },
+    ])
+  }
 
   // Summary metrics
   const cashInHand = accounts
@@ -233,33 +289,48 @@ export function BankingDashboard() {
     {
       id: "actions",
       header: "Actions",
-      cell: ({ row }) =>
-        row.original.status === "pending" ? (
-          <div className="flex items-center gap-1.5">
+      cell: ({ row }) => (
+        <div className="flex items-center gap-1.5">
+          {row.original.status === "pending" ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50"
+                onClick={() => handleChequeAction(row.original.id, "cleared")}
+              >
+                Clear
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs text-destructive border-destructive/30 hover:bg-destructive/10"
+                onClick={() => handleChequeAction(row.original.id, "bounced")}
+              >
+                Bounce
+              </Button>
+            </>
+          ) : (
+            <span className="text-xs text-muted-foreground mr-1">
+              {row.original.clearingDate
+                ? new Date(row.original.clearingDate).toLocaleDateString("en-IN")
+                : "—"}
+            </span>
+          )}
+          {isAdmin && (
             <Button
+              type="button"
+              variant="ghost"
               size="sm"
-              variant="outline"
-              className="h-7 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50"
-              onClick={() => handleChequeAction(row.original.id, "cleared")}
+              className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+              onClick={() => handleDeleteCheque(row.original)}
+              title="Move Cheque to Recycle Bin"
             >
-              Clear
+              <Trash2 className="h-3.5 w-3.5" />
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 text-xs text-destructive border-destructive/30 hover:bg-destructive/10"
-              onClick={() => handleChequeAction(row.original.id, "bounced")}
-            >
-              Bounce
-            </Button>
-          </div>
-        ) : (
-          <span className="text-xs text-muted-foreground">
-            {row.original.clearingDate
-              ? new Date(row.original.clearingDate).toLocaleDateString("en-IN")
-              : "—"}
-          </span>
-        ),
+          )}
+        </div>
+      ),
     },
   ]
 
@@ -277,6 +348,17 @@ export function BankingDashboard() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRecycleBin(true)}
+              className="gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <ArchiveRestore className="h-4 w-4 text-emerald-600" />
+              Recycle Bin{deletedChequesCount > 0 ? ` (${deletedChequesCount})` : ""}
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => setShowChequeModal(true)} className="gap-1.5">
             <FileCheck className="h-4 w-4" /> Record Cheque
           </Button>
@@ -422,6 +504,14 @@ export function BankingDashboard() {
           />
         )}
       </div>
+
+      <RecycleBinModal
+        isOpen={showRecycleBin}
+        onClose={() => setShowRecycleBin(false)}
+        orgId={activeBusiness.id}
+        callerRole={activeRole}
+        defaultTableFilter="cheques"
+      />
 
       {/* ===================== CONTRA TRANSFER MODAL ===================== */}
       {showContraModal && (

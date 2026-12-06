@@ -11,11 +11,15 @@ import { ItemFormValues, CategoryFormValues, BulkItemRowValues } from "../schema
 import {
   saveItemAction,
   saveCategoryAction,
+  deleteCategoryAction,
   toggleItemStorefrontAction,
   bulkCreateItemsAction,
   bulkUpdateItemsAction,
   bulkSoftDeleteItemsAction,
 } from "../actions"
+import { RecycleBinModal } from "@/features/backups/components/recycle-bin-modal"
+import { restoreSoftDeletedRecordAction } from "@/features/backups/actions"
+import { useRecycleBinStore } from "@/features/backups/hooks/use-recycle-bin-store"
 import { formatINR } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -31,6 +35,7 @@ import {
   Store,
   EyeOff,
   CheckCircle2,
+  ArchiveRestore,
   X,
 } from "lucide-react"
 
@@ -40,6 +45,10 @@ interface ItemsDashboardProps {
   orgId: string
   userRole: UserRole
   showDummyPrice: boolean
+  onPersistDemoItems?: (items: SecureItem[]) => void
+  onCategoriesChange?: () => Promise<void> | void
+  onAddDemoCategory?: (cat: CategoryNode) => void
+  onRefreshLive?: () => Promise<void> | void
 }
 
 export function ItemsDashboard({
@@ -48,6 +57,10 @@ export function ItemsDashboard({
   orgId,
   userRole,
   showDummyPrice,
+  onPersistDemoItems,
+  onCategoriesChange,
+  onAddDemoCategory,
+  onRefreshLive,
 }: ItemsDashboardProps) {
   const [items, setItems] = React.useState<SecureItem[]>(initialItems)
   React.useEffect(() => {
@@ -55,14 +68,21 @@ export function ItemsDashboard({
     setSelectedIds([])
   }, [initialItems])
 
+  const { buckets, archiveRecords, restoreRecordLocal } = useRecycleBinStore()
+
   const [isCategoryModalOpen, setIsCategoryModalOpen] = React.useState(false)
   const [isItemModalOpen, setIsItemModalOpen] = React.useState(false)
   const [isBulkAddOpen, setIsBulkAddOpen] = React.useState(false)
   const [isBulkEditOpen, setIsBulkEditOpen] = React.useState(false)
+  const [isRecycleBinOpen, setIsRecycleBinOpen] = React.useState(false)
   const [selectedItemToEdit, setSelectedItemToEdit] =
     React.useState<SecureItem | null>(null)
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
-  const [banner, setBanner] = React.useState<{ type: "ok" | "err"; text: string } | null>(null)
+  const [banner, setBanner] = React.useState<{
+    type: "ok" | "err"
+    text: string
+    undoIds?: string[]
+  } | null>(null)
 
   // Advanced Filtering States
   const [selectedCategory, setSelectedCategory] = React.useState<string>("all")
@@ -71,12 +91,30 @@ export function ItemsDashboard({
   const [storefrontFilter, setStorefrontFilter] = React.useState<"all" | "online" | "hidden">("all")
   const [onlyLowStock, setOnlyLowStock] = React.useState<boolean>(false)
 
-  const isAdmin = userRole === "super_admin" || userRole === "admin"
-  const canEditInventory = isAdmin || userRole === "stock_manager"
+  const isAdmin =
+    userRole === "main_super_admin" || userRole === "super_admin" || userRole === "admin"
+  const canEditInventory =
+    isAdmin || userRole === "store_manager" || userRole === "stock_manager"
 
-  const notify = (type: "ok" | "err", text: string) => {
-    setBanner({ type, text })
-    setTimeout(() => setBanner(null), 4000)
+  const notify = (type: "ok" | "err", text: string, undoIds?: string[]) => {
+    setBanner({ type, text, undoIds })
+    setTimeout(() => setBanner(null), 7000)
+  }
+
+  const deletedItemsCount = React.useMemo(
+    () =>
+      (buckets[orgId]?.records ?? []).filter(
+        (r) => r.entityTable === "items" || r.entityTable === "categories"
+      ).length,
+    [buckets, orgId]
+  )
+
+  const syncNextItems = (updater: (prev: SecureItem[]) => SecureItem[]) => {
+    setItems((prev) => {
+      const next = updater(prev)
+      onPersistDemoItems?.(next)
+      return next
+    })
   }
 
   const activeCategory = categories.find((c) => c.id === selectedCategory)
@@ -152,7 +190,7 @@ export function ItemsDashboard({
       notify("err", res.error ?? "Failed to save item.")
       return
     }
-    setItems((prev) => {
+    syncNextItems((prev) => {
       if (values.id) {
         return prev.map((item) =>
           item.id === values.id
@@ -193,6 +231,7 @@ export function ItemsDashboard({
       }
       return [newItem, ...prev]
     })
+    await onRefreshLive?.()
     notify(
       "ok",
       `${values.name} saved (${values.isPublicStorefront ? "Listed on Online Portal" : "Internal ERP Only"}).`
@@ -205,7 +244,7 @@ export function ItemsDashboard({
       notify("err", res.error ?? "Failed to update storefront visibility.")
       return
     }
-    setItems((prev) =>
+    syncNextItems((prev) =>
       prev.map((it) => (it.id === item.id ? { ...it, isPublicStorefront: nextVal } : it))
     )
     notify(
@@ -246,11 +285,12 @@ export function ItemsDashboard({
       createdAt: now,
       updatedAt: now,
     }))
-    setItems((prev) => {
+    syncNextItems((prev) => {
       const incomingCodes = new Set(created.map((c) => c.itemCode.toUpperCase()))
       const remaining = prev.filter((it) => !incomingCodes.has(it.itemCode.toUpperCase()))
       return [...created, ...remaining]
     })
+    await onRefreshLive?.()
     notify("ok", `Bulk imported ${res.count} product(s) into inventory.`)
     return { success: true }
   }
@@ -262,7 +302,7 @@ export function ItemsDashboard({
       return
     }
     const idSet = new Set(selectedIds)
-    setItems((prev) =>
+    syncNextItems((prev) =>
       prev.map((it) => {
         if (!idSet.has(it.id)) return it
         const nextSale =
@@ -290,9 +330,12 @@ export function ItemsDashboard({
       return
     }
     const confirmed = window.confirm(
-      `Soft-delete ${label ?? `${idsToDelete.length} selected item(s)`}? They will be removed from active billing & storefront and can be restored from Settings → Recycle Bin.`
+      `Soft-delete ${label ?? `${idsToDelete.length} selected item(s)`}? They will be moved to the Recycle Bin and can be restored anytime.`
     )
     if (!confirmed) return
+
+    const delSet = new Set(idsToDelete)
+    const deletedSnapshots = items.filter((it) => delSet.has(it.id))
 
     const res = await bulkSoftDeleteItemsAction(
       orgId,
@@ -304,14 +347,101 @@ export function ItemsDashboard({
       notify("err", res.error ?? "Delete failed.")
       return
     }
-    const delSet = new Set(idsToDelete)
-    setItems((prev) => prev.filter((it) => !delSet.has(it.id)))
+
+    const nowIso = new Date().toISOString()
+    const actorLabel = userRole === "super_admin" ? "Super Admin" : "Admin"
+    archiveRecords(
+      orgId,
+      deletedSnapshots.map((it) => ({
+        id: it.id,
+        orgId,
+        entityTable: "items",
+        entityLabel: `${it.itemCode} (${it.name})`,
+        amountOrStockSummary: `Stock: ${it.currentStock} ${it.unit} • Sale: ${formatINR(it.salePrice)}`,
+        deletedAt: nowIso,
+        deletedBy: actorLabel,
+        deleteReason: "Deleted from Items & Inventory",
+        payload: it,
+      }))
+    )
+
+    syncNextItems((prev) => prev.filter((it) => !delSet.has(it.id)))
     setSelectedIds((prev) => prev.filter((id) => !delSet.has(id)))
-    notify("ok", `Moved ${res.count} item(s) to Recycle Bin.`)
+    notify(
+      "ok",
+      `Moved ${deletedSnapshots.length || res.count} item(s) to Recycle Bin.`,
+      idsToDelete
+    )
+  }
+
+  const handleUndoDelete = async (ids: string[]) => {
+    const actorLabel = userRole === "super_admin" ? "Super Admin" : "Admin"
+    const restoredItems: SecureItem[] = []
+    for (const id of ids) {
+      await restoreSoftDeletedRecordAction({
+        orgId,
+        callerRole: userRole,
+        table: "items",
+        recordId: id,
+      })
+      const rec = restoreRecordLocal(orgId, id, actorLabel)
+      if (rec?.payload) {
+        restoredItems.push(rec.payload as SecureItem)
+      }
+    }
+    if (restoredItems.length > 0) {
+      syncNextItems((prev) => {
+        const existing = new Set(prev.map((p) => p.id))
+        return [...restoredItems.filter((r) => !existing.has(r.id)), ...prev]
+      })
+    }
+    await onRefreshLive?.()
+    notify("ok", `Restored ${ids.length} deleted item(s) back to active inventory.`)
   }
 
   const handleSaveCategory = async (values: CategoryFormValues) => {
-    await saveCategoryAction(orgId, values)
+    const res = await saveCategoryAction(orgId, values)
+    if (res.success) {
+      onAddDemoCategory?.({
+        id: `cat-${Date.now()}`,
+        orgId,
+        parentId: values.parentId ?? null,
+        name: values.name,
+        code: values.code ?? null,
+        sortOrder: values.sortOrder ?? 0,
+        children: [],
+      })
+      await onCategoriesChange?.()
+      notify("ok", `Category "${values.name}" saved.`)
+    }
+  }
+
+  const handleDeleteCategory = async (node: CategoryNode) => {
+    if (!isAdmin) return
+    const ok = window.confirm(
+      `Move category "${node.name}" to Recycle Bin? You can restore it anytime.`
+    )
+    if (!ok) return
+    const res = await deleteCategoryAction(orgId, node.id, "Deleted from Category Manager", userRole)
+    if (!res.success) {
+      notify("err", res.error ?? "Failed to delete category.")
+      return
+    }
+    archiveRecords(orgId, [
+      {
+        id: node.id,
+        orgId,
+        entityTable: "categories",
+        entityLabel: `${node.name}${node.code ? ` (${node.code})` : ""}`,
+        amountOrStockSummary: "Inventory Category",
+        deletedAt: new Date().toISOString(),
+        deletedBy: userRole === "super_admin" ? "Super Admin" : "Admin",
+        deleteReason: "Deleted from Category Manager",
+        payload: node,
+      },
+    ])
+    await onCategoriesChange?.()
+    notify("ok", `Moved category "${node.name}" to Recycle Bin.`)
   }
 
   return (
@@ -333,6 +463,18 @@ export function ItemsDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsRecycleBinOpen(true)}
+              className="gap-1.5 h-9 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <ArchiveRestore className="h-4 w-4 text-emerald-600" />
+              Recycle Bin{deletedItemsCount > 0 ? ` (${deletedItemsCount})` : ""}
+            </Button>
+          )}
+
           <Button
             variant="outline"
             size="sm"
@@ -388,9 +530,22 @@ export function ItemsDashboard({
             )}
             {banner.text}
           </span>
-          <button type="button" onClick={() => setBanner(null)}>
-            <X className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {banner.undoIds && banner.undoIds.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => handleUndoDelete(banner.undoIds!)}
+                className="h-6 px-2 text-[11px] gap-1 bg-background text-emerald-700 border-emerald-300"
+              >
+                <ArchiveRestore className="h-3 w-3" /> Undo / Restore
+              </Button>
+            )}
+            <button type="button" onClick={() => setBanner(null)}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -637,9 +792,28 @@ export function ItemsDashboard({
       {/* Modals */}
       <CategoryManagerModal
         isOpen={isCategoryModalOpen}
+        isAdmin={isAdmin}
         onClose={() => setIsCategoryModalOpen(false)}
         categories={categories}
         onSaveCategory={handleSaveCategory}
+        onDeleteCategory={handleDeleteCategory}
+      />
+
+      <RecycleBinModal
+        isOpen={isRecycleBinOpen}
+        onClose={() => setIsRecycleBinOpen(false)}
+        orgId={orgId}
+        callerRole={userRole}
+        defaultTableFilter="items"
+        onRestored={async (rec) => {
+          if (rec.entityTable === "items" && rec.payload) {
+            const restored = rec.payload as SecureItem
+            syncNextItems((prev) =>
+              prev.some((p) => p.id === restored.id) ? prev : [restored, ...prev]
+            )
+          }
+          await onRefreshLive?.()
+        }}
       />
 
       <ItemFormModal

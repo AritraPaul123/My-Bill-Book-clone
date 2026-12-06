@@ -2,6 +2,8 @@
 
 import { createClient } from "@/lib/supabase/server"
 import { isRealOrgUuid, ROLE_GROUPS, verifyServerOrgRole } from "@/lib/security/rbac-guard"
+import { revalidatePath } from "next/cache"
+import type { UserRole } from "@/components/layout/layout-store"
 import { validateLineItemsGuardrail } from "@/lib/security/input-guard"
 import type {
   PurchaseBill,
@@ -277,5 +279,57 @@ export async function createPurchaseBillAction(
     }
   } catch (err) {
     return { success: false, error: String(err) }
+  }
+}
+
+/**
+ * Soft-delete a Purchase Bill / PO / Return (Admin-only, Recycle Bin recoverable).
+ */
+export async function deletePurchaseBillAction(
+  orgId: string,
+  billId: string,
+  reason = "Deleted from Purchases",
+  callerRole?: UserRole
+): Promise<{ success: boolean; error?: string }> {
+  const authCheck = await verifyServerOrgRole(orgId, ROLE_GROUPS.ADMIN_ONLY, {
+    demoRole: callerRole,
+    actionLabel: "delete purchase bills",
+  })
+  if (!authCheck.allowed) {
+    return { success: false, error: authCheck.error ?? "Access denied" }
+  }
+
+  if (!isRealOrgUuid(orgId) || !isRealOrgUuid(billId)) {
+    return { success: true }
+  }
+
+  try {
+    const supabase = await createClient()
+    const cleanReason = reason.trim() || "Deleted from Purchases"
+    const { error } = await supabase.rpc("soft_delete_record", {
+      p_org_id: orgId,
+      p_table: "purchase_bills",
+      p_record_id: billId,
+      p_reason: cleanReason,
+    })
+    if (error) {
+      const { error: updErr } = await supabase
+        .from("purchase_bills")
+        .update({
+          deleted_at: new Date().toISOString(),
+          delete_reason: cleanReason,
+          status: "cancelled",
+        })
+        .eq("id", billId)
+        .eq("org_id", orgId)
+      if (updErr) return { success: false, error: updErr.message }
+    }
+    revalidatePath("/purchases")
+    return { success: true }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to delete purchase bill",
+    }
   }
 }

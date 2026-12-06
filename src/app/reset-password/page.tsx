@@ -3,8 +3,8 @@ import { AuthShell } from "@/features/auth/components/auth-shell"
 import { ResetPasswordForm } from "@/features/auth/components/reset-password-form"
 
 export const metadata: Metadata = {
-  title: "Choose New Password | myBillBook",
-  description: "Set a new password for your myBillBook account.",
+  title: "Choose New Password | RJ Tech",
+  description: "Set a new password for your RJ Tech account.",
 }
 
 export default function ResetPasswordPage() {

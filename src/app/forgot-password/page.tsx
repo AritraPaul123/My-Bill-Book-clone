@@ -3,8 +3,8 @@ import { AuthShell } from "@/features/auth/components/auth-shell"
 import { ForgotPasswordForm } from "@/features/auth/components/forgot-password-form"
 
 export const metadata: Metadata = {
-  title: "Forgot Password | myBillBook",
-  description: "Request a secure password reset link for your myBillBook account.",
+  title: "Forgot Password | RJ Tech",
+  description: "Request a secure password reset link for your RJ Tech account.",
 }
 
 export default function ForgotPasswordPage() {

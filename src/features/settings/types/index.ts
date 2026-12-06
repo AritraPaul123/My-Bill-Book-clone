@@ -60,10 +60,15 @@ export interface OrgUserMember {
   staffCategoryId?: string | null
   staffCategoryName?: string | null
   customPermissions?: Partial<Record<PermissionKey, boolean>>
+  /**
+   * Controlled exclusively by Super Admin: determines whether this subordinate
+   * member can see Super Admin accounts in Team, Settings, and Activity views.
+   */
+  canViewSuperAdmin?: boolean
   baseSalary: number
   hourlyRate: number
   isActive: boolean
-  status: "active" | "invited"
+  status: "active" | "invited" | "suspended"
   joinedAt: string
   inviteToken?: string
 }

@@ -14,10 +14,11 @@ import {
 
 const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: "delivery_boy", label: "Delivery Boy" },
-  { value: "salesman", label: "Salesman" },
+  { value: "salesman", label: "Sales Staff / Cashier" },
   { value: "stock_manager", label: "Stock Manager" },
+  { value: "store_manager", label: "Store Manager" },
   { value: "partner", label: "Partner" },
-  { value: "admin", label: "Admin" },
+  { value: "admin", label: "Retailer Admin" },
 ]
 
 const COLOR_OPTIONS = [

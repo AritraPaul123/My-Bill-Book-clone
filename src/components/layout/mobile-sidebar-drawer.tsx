@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useLayoutStore } from "./layout-store"
-import { MODULE_ITEMS } from "./app-sidebar"
+import { getVisibleNavItems, ROLE_DISPLAY_LABELS } from "./app-sidebar"
 import { cn } from "@/lib/utils"
 import {
   Sheet,
@@ -15,29 +15,30 @@ import {
 
 export function MobileSidebarDrawer() {
   const pathname = usePathname()
-  const { isMobileSidebarOpen, setMobileSidebarOpen } = useLayoutStore()
+  const { isMobileSidebarOpen, setMobileSidebarOpen, activeRole } = useLayoutStore()
+  const navItems = React.useMemo(() => getVisibleNavItems(activeRole), [activeRole])
 
   return (
     <Sheet open={isMobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
       <SheetContent side="left" className="w-72 p-0 flex flex-col">
         {/* Brand Header */}
         <SheetHeader className="p-4 border-b flex flex-row items-center gap-2.5 space-y-0">
-          <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white font-bold text-lg shadow-sm shrink-0">
-            B
+          <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white font-black text-sm shadow-sm shrink-0">
+            RJ
           </div>
           <div className="flex flex-col text-left">
             <SheetTitle className="text-base font-bold leading-tight">
-              myBillBook
+              RJ Tech
             </SheetTitle>
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
-              Enterprise GST
+            <span className="text-[10px] text-muted-foreground font-semibold truncate max-w-[180px]">
+              {ROLE_DISPLAY_LABELS[activeRole]}
             </span>
           </div>
         </SheetHeader>
 
         {/* Scrollable Navigation Items */}
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {MODULE_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive =
               item.href === "/"
                 ? pathname === "/"
@@ -46,7 +47,7 @@ export function MobileSidebarDrawer() {
 
             return (
               <Link
-                key={item.name}
+                key={item.href}
                 href={item.href}
                 onClick={() => setMobileSidebarOpen(false)}
                 className={cn(

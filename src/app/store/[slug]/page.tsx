@@ -17,7 +17,7 @@ export async function generateMetadata({
 
   if (!org) {
     return {
-      title: "Storefront Not Found - myBillBook",
+      title: "Storefront Not Found - RJ Tech",
     }
   }
 

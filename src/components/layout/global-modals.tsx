@@ -47,7 +47,7 @@ export function GlobalModals() {
   const [feedbackSent, setFeedbackSent] = React.useState(false)
   const [copiedReferral, setCopiedReferral] = React.useState(false)
 
-  const referralLink = "https://mybillbook.app/referral?code=BILL-VIP-99"
+  const referralLink = "https://rjtech.in/referral?code=RJT-VIP-99"
 
   const handleCopyReferral = () => {
     navigator.clipboard.writeText(referralLink)
@@ -145,7 +145,7 @@ export function GlobalModals() {
               <div>
                 <DialogTitle>Share a Suggestion</DialogTitle>
                 <DialogDescription className="text-xs">
-                  Help us shape the future of myBillBook. Your feedback goes directly to our engineers.
+                  Help us shape the future of RJ Tech. Your feedback goes directly to our engineers.
                 </DialogDescription>
               </div>
             </div>

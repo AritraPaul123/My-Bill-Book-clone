@@ -77,7 +77,10 @@ interface ReportsHubProps {
 
 export function ReportsHub({ defaultTab = "category-profit" }: ReportsHubProps) {
   const { activeBusiness, activeRole } = useLayoutStore()
-  const isAdmin = activeRole === "super_admin" || activeRole === "admin"
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
 
   const [activeTab, setActiveTab] = React.useState<MainTab>(defaultTab)
   const [preset, setPreset] = React.useState<ReportDatePreset>("monthly")

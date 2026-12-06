@@ -12,6 +12,9 @@ import {
   Calendar,
   X,
   CheckCircle2,
+  AlertTriangle,
+  Trash2,
+  ArchiveRestore,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -21,19 +24,76 @@ import { DataTable } from "@/components/ui/data-table"
 import { formatINR } from "@/lib/utils"
 import { useLayoutStore } from "@/components/layout/layout-store"
 import { useOperationsStore } from "@/features/banking/hooks/use-operations-store"
+import { RecycleBinModal } from "@/features/backups/components/recycle-bin-modal"
+import { useRecycleBinStore } from "@/features/backups/hooks/use-recycle-bin-store"
 import { EXPENSE_CATEGORIES, type ExpenseEntry } from "../types"
 import { ExpenseFormSchema, type ExpenseFormValues } from "../schemas"
-import { createExpenseAction } from "../actions"
+import { createExpenseAction, deleteExpenseAction } from "../actions"
 
 const GST_RATES = [5, 12, 18, 28]
 
 export function ExpensesDashboard() {
-  const { activeBusiness } = useLayoutStore()
-  const { accounts, expenses, addExpense } = useOperationsStore()
+  const { activeBusiness, activeRole } = useLayoutStore()
+  const isAdmin =
+    activeRole === "main_super_admin" ||
+    activeRole === "super_admin" ||
+    activeRole === "admin"
+  const { accounts, expenses, addExpense, softDeleteExpense } = useOperationsStore()
+  const { buckets, ensureHydrated, archiveRecords } = useRecycleBinStore()
 
   const [categoryFilter, setCategoryFilter] = React.useState<string>("All")
   const [itcOnly, setItcOnly] = React.useState(false)
   const [showAddModal, setShowAddModal] = React.useState(false)
+  const [showRecycleBin, setShowRecycleBin] = React.useState(false)
+  const [banner, setBanner] = React.useState<{ type: "ok" | "err"; text: string } | null>(null)
+
+  React.useEffect(() => {
+    ensureHydrated(activeBusiness.id)
+  }, [activeBusiness.id, ensureHydrated])
+
+  const deletedExpensesCount = React.useMemo(
+    () =>
+      (buckets[activeBusiness.id]?.records ?? []).filter(
+        (r) => r.entityTable === "expenses"
+      ).length,
+    [buckets, activeBusiness.id]
+  )
+
+  const handleDeleteExpense = async (entry: ExpenseEntry) => {
+    if (!isAdmin) return
+    const ok = window.confirm(
+      `Soft-delete expense "${entry.expenseNo} (${entry.description})"? The paid amount (${formatINR(entry.totalAmount)}) will be refunded to the linked account and you can restore it anytime from the Recycle Bin.`
+    )
+    if (!ok) return
+    const res = await deleteExpenseAction(
+      activeBusiness.id,
+      entry.id,
+      "Deleted from Expenses",
+      activeRole
+    )
+    if (!res.success) {
+      setBanner({ type: "err", text: res.error ?? "Failed to delete expense." })
+      return
+    }
+    softDeleteExpense(entry.id)
+    archiveRecords(activeBusiness.id, [
+      {
+        id: entry.id,
+        orgId: activeBusiness.id,
+        entityTable: "expenses",
+        entityLabel: `${entry.expenseNo} (${entry.description})`,
+        amountOrStockSummary: `${formatINR(entry.totalAmount)} • ${entry.accountName ?? entry.paymentMode}`,
+        deletedAt: new Date().toISOString(),
+        deletedBy: activeRole === "super_admin" ? "Super Admin" : "Admin",
+        deleteReason: "Deleted from Expenses",
+        payload: entry,
+      },
+    ])
+    setBanner({
+      type: "ok",
+      text: `Moved "${entry.expenseNo}" to Recycle Bin and refunded ${formatINR(entry.totalAmount)} to account.`,
+    })
+  }
 
   const filteredExpenses = React.useMemo(() => {
     return expenses.filter((e) => {
@@ -129,6 +189,26 @@ export function ExpensesDashboard() {
         </div>
       ),
     },
+    ...(isAdmin
+      ? ([
+          {
+            id: "actions",
+            header: "Actions",
+            cell: ({ row }) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                onClick={() => handleDeleteExpense(row.original)}
+                title="Move Expense to Recycle Bin"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            ),
+          },
+        ] as ColumnDef<ExpenseEntry>[])
+      : []),
   ]
 
   return (
@@ -144,10 +224,45 @@ export function ExpensesDashboard() {
             Track Rent, Electricity, Packaging & Salaries with GST Input Tax Credit (ITC)
           </p>
         </div>
-        <Button size="sm" onClick={() => setShowAddModal(true)} className="gap-1.5">
-          <Plus className="h-4 w-4" /> Record Expense
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRecycleBin(true)}
+              className="gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <ArchiveRestore className="h-4 w-4 text-emerald-600" />
+              Recycle Bin{deletedExpensesCount > 0 ? ` (${deletedExpensesCount})` : ""}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => setShowAddModal(true)} className="gap-1.5">
+            <Plus className="h-4 w-4" /> Record Expense
+          </Button>
+        </div>
       </div>
+
+      {banner && (
+        <div
+          className={`rounded-lg border px-4 py-2.5 text-xs flex items-center justify-between ${
+            banner.type === "ok"
+              ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+              : "border-red-300 bg-red-50 text-red-900"
+          }`}
+        >
+          <span className="flex items-center gap-2 font-medium">
+            {banner.type === "ok" ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 text-red-600" />
+            )}
+            {banner.text}
+          </span>
+          <button type="button" onClick={() => setBanner(null)}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -256,6 +371,14 @@ export function ExpensesDashboard() {
           }}
         />
       )}
+
+      <RecycleBinModal
+        isOpen={showRecycleBin}
+        onClose={() => setShowRecycleBin(false)}
+        orgId={activeBusiness.id}
+        callerRole={activeRole}
+        defaultTableFilter="expenses"
+      />
     </div>
   )
 }

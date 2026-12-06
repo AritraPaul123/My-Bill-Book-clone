@@ -31,19 +31,23 @@ import type {
   BackupFrequency,
   BackupSchedule,
   BackupSnapshot,
-  SoftDeletableTable,
   SoftDeletedRecord,
 } from "../types"
 import {
   createBackupSnapshotAction,
   executeFreePitrRollbackAction,
   executePitrRestoreAction,
+  getRecycleBinRecordsAction,
   previewFreePitrRollbackAction,
   restoreSoftDeletedRecordAction,
   saveBackupScheduleAction,
   softDeleteRecordAction,
   type FreePitrPreviewItem,
 } from "../actions"
+import { useRecycleBinStore } from "../hooks/use-recycle-bin-store"
+import { useOperationsStore } from "@/features/banking/hooks/use-operations-store"
+import type { ExpenseEntry } from "@/features/expenses/types"
+import type { ChequeEntry } from "@/features/banking/types"
 import { ConcurrencyLab } from "./concurrency-lab"
 import { ObservabilityPanel } from "./observability-panel"
 
@@ -51,6 +55,7 @@ interface DataSafetyPanelProps {
   orgId: string
   orgName: string
   callerRole: UserRole
+  hideSuperAdminActor?: boolean
   onNotify: (type: "ok" | "err", text: string) => void
 }
 
@@ -60,54 +65,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
-const INITIAL_SNAPSHOTS: BackupSnapshot[] = [
-  {
-    id: "snap-auto-20241123",
-    orgId: "org-1",
-    label: "Scheduled Daily Backup — 23 Nov 2024 07:30 IST",
-    triggerType: "scheduled",
-    pitrTimestamp: "2024-11-23T02:00:00.000Z",
-    recordCounts: {
-      items: 24,
-      parties: 18,
-      invoices: 428,
-      purchase_bills: 112,
-      expenses: 64,
-      bank_accounts: 3,
-      ledger_entries: 912,
-      payroll_runs: 16,
-    },
-    totalRecords: 1577,
-    sizeBytes: 186_420,
-    checksumSha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    expiresAt: "2024-12-23T02:00:00.000Z",
-    createdByLabel: "Vercel Cron (Automated)",
-    createdAt: "2024-11-23T02:00:00.000Z",
-  },
-  {
-    id: "snap-auto-20241122",
-    orgId: "org-1",
-    label: "Scheduled Daily Backup — 22 Nov 2024 07:30 IST",
-    triggerType: "scheduled",
-    pitrTimestamp: "2024-11-22T02:00:00.000Z",
-    recordCounts: {
-      items: 24,
-      parties: 18,
-      invoices: 421,
-      purchase_bills: 110,
-      expenses: 62,
-      bank_accounts: 3,
-      ledger_entries: 896,
-      payroll_runs: 15,
-    },
-    totalRecords: 1549,
-    sizeBytes: 181_940,
-    checksumSha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
-    expiresAt: "2024-12-22T02:00:00.000Z",
-    createdByLabel: "Vercel Cron (Automated)",
-    createdAt: "2024-11-22T02:00:00.000Z",
-  },
-]
+const INITIAL_SNAPSHOTS: BackupSnapshot[] = []
 
 const INITIAL_RECYCLE_BIN: SoftDeletedRecord[] = [
   {
@@ -190,9 +148,25 @@ export function DataSafetyPanel({
   orgId,
   orgName,
   callerRole,
+  hideSuperAdminActor = false,
   onNotify,
 }: DataSafetyPanelProps) {
-  const isAdmin = callerRole === "super_admin" || callerRole === "admin"
+  const isAdmin =
+    callerRole === "main_super_admin" ||
+    callerRole === "super_admin" ||
+    callerRole === "admin"
+  const isRealOrg = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)
+
+  const {
+    buckets,
+    ensureHydrated,
+    syncLiveRecords,
+    archiveRecords,
+    restoreRecordLocal,
+    restoreAfterTimestampLocal,
+    appendAuditLog,
+  } = useRecycleBinStore()
+  const { restoreExpense, restoreCheque } = useOperationsStore()
 
   const [subTab, setSubTab] = React.useState<
     "backups" | "pitr" | "recycle" | "audit" | "concurrency" | "observability"
@@ -209,8 +183,37 @@ export function DataSafetyPanel({
   })
 
   const [snapshots, setSnapshots] = React.useState<BackupSnapshot[]>(INITIAL_SNAPSHOTS)
-  const [recycleBin, setRecycleBin] = React.useState<SoftDeletedRecord[]>(INITIAL_RECYCLE_BIN)
-  const [auditLogs, setAuditLogs] = React.useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS)
+
+  const maskActor = React.useCallback(
+    (label: string) => {
+      if (!hideSuperAdminActor || callerRole === "super_admin") return label
+      return label.toLowerCase().includes("super admin") ? "Organization System" : label
+    },
+    [hideSuperAdminActor, callerRole]
+  )
+
+  const rawBucket = buckets[orgId]
+  const recycleBin = React.useMemo(
+    () =>
+      (rawBucket?.records ?? INITIAL_RECYCLE_BIN)
+        .filter(
+          (r) =>
+            callerRole === "super_admin" ||
+            r.entityTable !== "staff_invitations" ||
+            !r.amountOrStockSummary.toLowerCase().includes("super admin")
+        )
+        .map((r) => ({ ...r, deletedBy: maskActor(r.deletedBy) })),
+    [rawBucket?.records, callerRole, maskActor]
+  )
+
+  const auditLogs = React.useMemo(
+    () =>
+      (rawBucket?.auditLogs ?? INITIAL_AUDIT_LOGS).map((a) => ({
+        ...a,
+        actorLabel: maskActor(a.actorLabel),
+      })),
+    [rawBucket?.auditLogs, maskActor]
+  )
 
   const [creatingSnap, setCreatingSnap] = React.useState(false)
   const [savingSched, setSavingSched] = React.useState(false)
@@ -223,31 +226,33 @@ export function DataSafetyPanel({
     INITIAL_SNAPSHOTS[0].id
   )
 
-  // Hydrate persisted state per org so reloads retain snapshots, Recycle Bin, and audit entries
+  // Hydrate persisted snapshots + shared Recycle Bin & live DB soft-deleted rows
   React.useEffect(() => {
-    if (typeof window === "undefined") return
-    try {
-      const savedSnaps = window.localStorage.getItem(`mybillbook_snapshots_${orgId}`)
-      if (savedSnaps) setSnapshots(JSON.parse(savedSnaps))
-      const savedBin = window.localStorage.getItem(`mybillbook_recycle_${orgId}`)
-      if (savedBin) setRecycleBin(JSON.parse(savedBin))
-      const savedAudit = window.localStorage.getItem(`mybillbook_audit_${orgId}`)
-      if (savedAudit) setAuditLogs(JSON.parse(savedAudit))
-    } catch {
-      // ignore storage errors
+    ensureHydrated(orgId, isRealOrg)
+    if (typeof window !== "undefined") {
+      try {
+        const savedSnaps = window.localStorage.getItem(`mybillbook_snapshots_${orgId}`)
+        if (savedSnaps) setSnapshots(JSON.parse(savedSnaps))
+      } catch {
+        // ignore storage errors
+      }
     }
-  }, [orgId])
 
-  const persist = (
-    nextSnaps: BackupSnapshot[],
-    nextBin: SoftDeletedRecord[],
-    nextAudit: AuditLogEntry[]
-  ) => {
+    if (!isRealOrg || !isAdmin) return
+    let active = true
+    getRecycleBinRecordsAction({ orgId, callerRole }).then((res) => {
+      if (!active || !res.success || !res.isLiveDb) return
+      syncLiveRecords(orgId, res.records)
+    })
+    return () => {
+      active = false
+    }
+  }, [orgId, isRealOrg, isAdmin, callerRole, ensureHydrated, syncLiveRecords])
+
+  const persistSnapshots = (nextSnaps: BackupSnapshot[]) => {
     if (typeof window === "undefined") return
     try {
       window.localStorage.setItem(`mybillbook_snapshots_${orgId}`, JSON.stringify(nextSnaps))
-      window.localStorage.setItem(`mybillbook_recycle_${orgId}`, JSON.stringify(nextBin))
-      window.localStorage.setItem(`mybillbook_audit_${orgId}`, JSON.stringify(nextAudit))
     } catch {
       // ignore quota errors
     }
@@ -297,11 +302,10 @@ export function DataSafetyPanel({
     }
 
     const nextSnaps = [res.snapshot, ...snapshots]
-    const nextAudit = [newAudit, ...auditLogs]
     setSnapshots(nextSnaps)
-    setAuditLogs(nextAudit)
+    appendAuditLog(orgId, newAudit)
     setSchedule((s) => ({ ...s, lastBackupAt: res.snapshot!.createdAt }))
-    persist(nextSnaps, recycleBin, nextAudit)
+    persistSnapshots(nextSnaps)
     onNotify("ok", `Snapshot created & SHA-256 verified (${res.snapshot.checksumSha256.slice(0, 12)}…).`)
   }
 
@@ -322,7 +326,7 @@ export function DataSafetyPanel({
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = `myBillBook-Backup-${snap.id}.json`
+    a.download = `RJ-Tech-Backup-${snap.id}.json`
     a.click()
     URL.revokeObjectURL(url)
     onNotify("ok", `Downloaded verified JSON backup (${snap.id}).`)
@@ -342,36 +346,45 @@ export function DataSafetyPanel({
       return
     }
     const nowIso = new Date().toISOString()
+    const skuCode = `ITM-DEMO-${demoId.slice(-4).toUpperCase()}`
     const newRec: SoftDeletedRecord = {
       id: demoId,
       orgId,
       entityTable: "items",
-      entityLabel: `ITM-DEMO-${demoId.slice(-4).toUpperCase()} (Wireless Barcode Scanner)`,
+      entityLabel: `${skuCode} (Wireless Barcode Scanner)`,
       amountOrStockSummary: "Stock: 8 PCS • Sale: ₹2,450.00",
       deletedAt: nowIso,
       deletedBy: callerRole === "super_admin" ? "Super Admin" : "Admin",
       deleteReason: "Test soft-delete — verifies deleted_at + Recycle Bin + immutable audit log",
+      payload: {
+        id: demoId,
+        orgId,
+        categoryId: "cat-2",
+        subcategoryId: null,
+        subSubcategoryId: null,
+        itemCode: skuCode,
+        name: "Wireless Barcode Scanner",
+        hsnSac: "84719000",
+        unit: "PCS",
+        purchaseUnit: null,
+        unitsPerPack: 1,
+        salePrice: 2450,
+        purchasePrice: 1750,
+        packPurchasePrice: null,
+        dummyPurchasePrice: 1950,
+        taxRate: 18,
+        currentStock: 8,
+        lowStockAlert: 2,
+        description: "2D Wireless POS Barcode Scanner",
+        imageUrl: null,
+        isPublicStorefront: true,
+        isActive: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
     }
-    const newAudit: AuditLogEntry = {
-      id: `aud-${Date.now()}`,
-      orgId,
-      entityTable: "items",
-      entityId: demoId,
-      entityLabel: newRec.entityLabel,
-      action: "SOFT_DELETE",
-      actorLabel: callerRole === "super_admin" ? "Super Admin" : "Admin",
-      reason: newRec.deleteReason,
-      changedFields: ["deleted_at", "deleted_by", "delete_reason"],
-      beforeSummary: "deleted_at: null (active)",
-      afterSummary: `deleted_at: ${new Date(nowIso).toLocaleString("en-IN")}`,
-      createdAt: nowIso,
-    }
-    const nextBin = [newRec, ...recycleBin]
-    const nextAudit = [newAudit, ...auditLogs]
-    setRecycleBin(nextBin)
-    setAuditLogs(nextAudit)
-    persist(snapshots, nextBin, nextAudit)
-    onNotify("ok", "Record moved to Recycle Bin (soft-deleted, never vanished). You can restore it anytime.")
+    archiveRecords(orgId, [newRec])
+    onNotify("ok", "Record moved to Recycle Bin (soft-deleted, never vanished). Click Restore to recover it into Items.")
   }
 
   const handleRestoreRecord = async (rec: SoftDeletedRecord) => {
@@ -389,28 +402,19 @@ export function DataSafetyPanel({
       return
     }
 
-    const nowIso = new Date().toISOString()
-    const newAudit: AuditLogEntry = {
-      id: `aud-${Date.now()}`,
-      orgId,
-      entityTable: rec.entityTable,
-      entityId: rec.id,
-      entityLabel: rec.entityLabel,
-      action: "RESTORE",
-      actorLabel: callerRole === "super_admin" ? "Super Admin" : "Admin",
-      reason: "Restored from Soft-Delete Recycle Bin",
-      changedFields: ["deleted_at", "deleted_by", "delete_reason"],
-      beforeSummary: `soft-deleted on ${new Date(rec.deletedAt).toLocaleDateString("en-IN")}`,
-      afterSummary: "deleted_at: null (active)",
-      createdAt: nowIso,
+    const actorLabel = callerRole === "super_admin" ? "Super Admin" : "Admin"
+    const restored = restoreRecordLocal(orgId, rec.id, actorLabel) ?? rec
+
+    if (restored.entityTable === "expenses" && restored.payload) {
+      restoreExpense(restored.payload as ExpenseEntry)
+    } else if (restored.entityTable === "cheques" && restored.payload) {
+      restoreCheque(restored.payload as ChequeEntry)
     }
 
-    const nextBin = recycleBin.filter((r) => r.id !== rec.id)
-    const nextAudit = [newAudit, ...auditLogs]
-    setRecycleBin(nextBin)
-    setAuditLogs(nextAudit)
-    persist(snapshots, nextBin, nextAudit)
-    onNotify("ok", `Restored "${rec.entityLabel}" back to active ${rec.entityTable}.`)
+    onNotify(
+      "ok",
+      `Restored "${rec.entityLabel}" back to active ${rec.entityTable.replace("_", " ")}.`
+    )
   }
 
   const handleExecutePitr = async (snap: BackupSnapshot) => {
@@ -430,6 +434,16 @@ export function DataSafetyPanel({
       return
     }
 
+    const actorLabel = callerRole === "super_admin" ? "Super Admin" : "Admin"
+    const restoredRecords = restoreAfterTimestampLocal(orgId, snap.pitrTimestamp, actorLabel)
+    restoredRecords.forEach((rec) => {
+      if (rec.entityTable === "expenses" && rec.payload) {
+        restoreExpense(rec.payload as ExpenseEntry)
+      } else if (rec.entityTable === "cheques" && rec.payload) {
+        restoreCheque(rec.payload as ChequeEntry)
+      }
+    })
+
     const nowIso = new Date().toISOString()
     const nextSnaps = res.safetySnapshot ? [res.safetySnapshot, ...snapshots] : snapshots
     const newAudit: AuditLogEntry = {
@@ -439,17 +453,16 @@ export function DataSafetyPanel({
       entityId: snap.id,
       entityLabel: snap.label,
       action: "PITR_RESTORE",
-      actorLabel: callerRole === "super_admin" ? "Super Admin" : "Admin",
+      actorLabel,
       reason: `Point-in-Time Recovery executed to ${new Date(snap.pitrTimestamp).toLocaleString("en-IN")} (pre-restore safety snapshot saved first)`,
       changedFields: ["pitr_checkpoint", "safety_snapshot_id"],
       afterSummary: `Safety snapshot: ${res.safetySnapshot?.id ?? "saved"}`,
       createdAt: nowIso,
     }
 
-    const nextAudit = [newAudit, ...auditLogs]
     setSnapshots(nextSnaps)
-    setAuditLogs(nextAudit)
-    persist(nextSnaps, recycleBin, nextAudit)
+    appendAuditLog(orgId, newAudit)
+    persistSnapshots(nextSnaps)
     onNotify(
       "ok",
       `Point-in-Time Recovery completed to "${snap.label}". A pre-restore safety snapshot was saved first so you can roll back.`
@@ -516,35 +529,20 @@ export function DataSafetyPanel({
       return
     }
 
-    const cutoff = new Date(targetIso).getTime()
-    // In demo mode, also un-archive any recycle bin rows deleted after target timestamp
-    const restoredFromBin = recycleBin.filter(
-      (r) => new Date(r.deletedAt).getTime() > cutoff
-    )
-    const nextBin = recycleBin.filter(
-      (r) => new Date(r.deletedAt).getTime() <= cutoff
-    )
+    const actorLabel = callerRole === "super_admin" ? "Super Admin" : "Admin"
+    const restoredFromBin = restoreAfterTimestampLocal(orgId, targetIso, actorLabel)
+    restoredFromBin.forEach((rec) => {
+      if (rec.entityTable === "expenses" && rec.payload) {
+        restoreExpense(rec.payload as ExpenseEntry)
+      } else if (rec.entityTable === "cheques" && rec.payload) {
+        restoreCheque(rec.payload as ChequeEntry)
+      }
+    })
+
     const nextSnaps = res.safetySnapshot ? [res.safetySnapshot, ...snapshots] : snapshots
-    const nowIso = new Date().toISOString()
-    const newAudit: AuditLogEntry = {
-      id: `aud-${Date.now()}`,
-      orgId,
-      entityTable: "backup_snapshots",
-      entityId: res.safetySnapshot?.id ?? `pitr-${Date.now()}`,
-      entityLabel: `Free-Plan PITR Rewind — ${new Date(targetIso).toLocaleString("en-IN")}`,
-      action: "PITR_RESTORE",
-      actorLabel: callerRole === "super_admin" ? "Super Admin" : "Admin",
-      reason: `Rewound ${res.fallback ? restoredFromBin.length : res.rowsReverted} record(s) to exact state at ${new Date(targetIso).toLocaleString("en-IN")} (₹0 Supabase Free Plan PITR)`,
-      changedFields: ["before_data_replay", "safety_snapshot_id"],
-      afterSummary: `Safety snapshot saved: ${res.safetySnapshot?.id ?? "ok"}`,
-      createdAt: nowIso,
-    }
-    const nextAudit = [newAudit, ...auditLogs]
     setSnapshots(nextSnaps)
-    setRecycleBin(nextBin)
-    setAuditLogs(nextAudit)
     setPitrPreviewItems(null)
-    persist(nextSnaps, nextBin, nextAudit)
+    persistSnapshots(nextSnaps)
     onNotify(
       "ok",
       `Free-Plan PITR Rewind complete to ${new Date(targetIso).toLocaleString("en-IN")}! Restored ${res.fallback ? restoredFromBin.length : res.rowsReverted} record(s) and saved a pre-restore safety snapshot.`

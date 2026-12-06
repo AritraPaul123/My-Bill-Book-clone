@@ -1,11 +1,12 @@
 import { create } from "zustand"
+import type { UserRole } from "@/components/layout/layout-store"
 
 interface AppState {
   currentOrgId: string | null
-  currentRole: "super_admin" | "admin" | "salesman" | "stock_manager" | "partner" | "delivery_boy"
+  currentRole: UserRole
   isSidebarOpen: boolean
   setCurrentOrgId: (id: string) => void
-  setCurrentRole: (role: "super_admin" | "admin" | "salesman" | "stock_manager" | "partner" | "delivery_boy") => void
+  setCurrentRole: (role: UserRole) => void
   toggleSidebar: () => void
 }
 

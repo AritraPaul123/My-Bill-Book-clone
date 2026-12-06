@@ -10,254 +10,13 @@ import type {
 import type { ExpenseEntry } from "@/features/expenses/types"
 import type { HeldBill, PaymentSplit } from "@/features/pos/types"
 
-const INITIAL_ACCOUNTS: BankAccount[] = [
-  {
-    id: "acc-cash-1",
-    orgId: "org-1",
-    accountName: "Cash-in-Hand (Counter Drawer)",
-    accountType: "cash",
-    openingBalance: 35000,
-    currentBalance: 48250,
-    isDefault: true,
-    isActive: true,
-    createdAt: "2024-04-01T00:00:00Z",
-  },
-  {
-    id: "acc-bank-1",
-    orgId: "org-1",
-    accountName: "HDFC Bank Current A/C",
-    accountType: "bank",
-    bankName: "HDFC Bank",
-    accountNumber: "50200048291034",
-    ifscCode: "HDFC0000240",
-    upiId: "techmatrix.hdfc@okhdfcbank",
-    openingBalance: 250000,
-    currentBalance: 384620,
-    isDefault: true,
-    isActive: true,
-    createdAt: "2024-04-01T00:00:00Z",
-  },
-  {
-    id: "acc-bank-2",
-    orgId: "org-1",
-    accountName: "ICICI Business Savings",
-    accountType: "bank",
-    bankName: "ICICI Bank",
-    accountNumber: "001805019283",
-    ifscCode: "ICIC0000018",
-    upiId: "techmatrix@icici",
-    openingBalance: 100000,
-    currentBalance: 142500,
-    isDefault: false,
-    isActive: true,
-    createdAt: "2024-04-01T00:00:00Z",
-  },
-]
+const INITIAL_ACCOUNTS: BankAccount[] = []
 
-const INITIAL_TRANSACTIONS: BankTransaction[] = [
-  {
-    id: "btxn-1",
-    orgId: "org-1",
-    accountId: "acc-cash-1",
-    accountName: "Cash-in-Hand (Counter Drawer)",
-    txnType: "pos_sale",
-    direction: "in",
-    amount: 4850,
-    runningBalance: 48250,
-    paymentMode: "Cash",
-    referenceNo: "POS-2411-0041",
-    description: "POS Retail Checkout — Walk-in Customer",
-    txnDate: "2024-11-21",
-    createdAt: "2024-11-21T16:40:00Z",
-  },
-  {
-    id: "btxn-2",
-    orgId: "org-1",
-    accountId: "acc-bank-1",
-    accountName: "HDFC Bank Current A/C",
-    txnType: "pos_sale",
-    direction: "in",
-    amount: 11210,
-    runningBalance: 384620,
-    paymentMode: "UPI",
-    referenceNo: "INV-2411-0001",
-    description: "UPI Settlement — Rajan Electronics",
-    txnDate: "2024-11-20",
-    createdAt: "2024-11-20T12:15:00Z",
-  },
-  {
-    id: "btxn-3",
-    orgId: "org-1",
-    accountId: "acc-bank-1",
-    accountName: "HDFC Bank Current A/C",
-    txnType: "expense",
-    direction: "out",
-    amount: 29500,
-    runningBalance: 373410,
-    paymentMode: "Bank_Transfer",
-    referenceNo: "EXP-2411-0001",
-    description: "Rent: November Shop & Warehouse Rent",
-    txnDate: "2024-11-05",
-    createdAt: "2024-11-05T10:00:00Z",
-  },
-  {
-    id: "btxn-4",
-    orgId: "org-1",
-    accountId: "acc-cash-1",
-    accountName: "Cash-in-Hand (Counter Drawer)",
-    txnType: "contra_out",
-    direction: "out",
-    amount: 20000,
-    runningBalance: 43400,
-    paymentMode: "Cash",
-    referenceNo: "CNT-241118-01",
-    description: "Cash deposited to HDFC Bank Current A/C",
-    txnDate: "2024-11-18",
-    createdAt: "2024-11-18T17:30:00Z",
-  },
-  {
-    id: "btxn-5",
-    orgId: "org-1",
-    accountId: "acc-bank-1",
-    accountName: "HDFC Bank Current A/C",
-    txnType: "contra_in",
-    direction: "in",
-    amount: 20000,
-    runningBalance: 393410,
-    paymentMode: "Bank_Transfer",
-    referenceNo: "CNT-241118-01",
-    description: "Cash deposit from Counter Drawer",
-    txnDate: "2024-11-18",
-    createdAt: "2024-11-18T17:30:00Z",
-  },
-]
+const INITIAL_TRANSACTIONS: BankTransaction[] = []
 
-const INITIAL_CHEQUES: ChequeEntry[] = [
-  {
-    id: "chq-1",
-    orgId: "org-1",
-    chequeNo: "482910",
-    direction: "received",
-    partyName: "Priya Fashion House",
-    bankAccountId: "acc-bank-1",
-    bankAccountName: "HDFC Bank Current A/C",
-    drawerBank: "SBI Mumbai Main",
-    amount: 19500,
-    chequeDate: "2024-11-20",
-    status: "pending",
-    notes: "Against INV-2411-0002 balance",
-  },
-  {
-    id: "chq-2",
-    orgId: "org-1",
-    chequeNo: "109244",
-    direction: "issued",
-    partyName: "Sharma Electronics Wholesale",
-    bankAccountId: "acc-bank-1",
-    bankAccountName: "HDFC Bank Current A/C",
-    drawerBank: "HDFC Bank",
-    amount: 25000,
-    chequeDate: "2024-11-19",
-    status: "pending",
-    notes: "Part payment for PB-2411-0002",
-  },
-  {
-    id: "chq-3",
-    orgId: "org-1",
-    chequeNo: "773120",
-    direction: "received",
-    partyName: "MK Traders",
-    bankAccountId: "acc-bank-2",
-    bankAccountName: "ICICI Business Savings",
-    drawerBank: "Axis Bank Pune",
-    amount: 14200,
-    chequeDate: "2024-11-12",
-    clearingDate: "2024-11-14",
-    status: "cleared",
-    notes: "Cleared on schedule",
-  },
-]
+const INITIAL_CHEQUES: ChequeEntry[] = []
 
-const INITIAL_EXPENSES: ExpenseEntry[] = [
-  {
-    id: "exp-1",
-    orgId: "org-1",
-    expenseNo: "EXP-2411-0001",
-    category: "Rent",
-    description: "November Shop & Warehouse Rent",
-    vendorName: "Kulkarni Properties LLP",
-    vendorGstin: "27AABCK8812R1Z4",
-    baseAmount: 25000,
-    hasGstItc: true,
-    gstRate: 18,
-    gstAmount: 4500,
-    totalAmount: 29500,
-    paymentMode: "Bank_Transfer",
-    accountId: "acc-bank-1",
-    accountName: "HDFC Bank Current A/C",
-    expenseDate: "2024-11-05",
-    receiptRef: "RENT-NOV-24",
-    createdAt: "2024-11-05T10:00:00Z",
-  },
-  {
-    id: "exp-2",
-    orgId: "org-1",
-    expenseNo: "EXP-2411-0002",
-    category: "Electricity",
-    description: "Adani Electricity Commercial Meter Bill",
-    vendorName: "Adani Electricity Mumbai",
-    baseAmount: 6420,
-    hasGstItc: false,
-    gstRate: 0,
-    gstAmount: 0,
-    totalAmount: 6420,
-    paymentMode: "UPI",
-    accountId: "acc-bank-1",
-    accountName: "HDFC Bank Current A/C",
-    expenseDate: "2024-11-10",
-    receiptRef: "AEML-99281",
-    createdAt: "2024-11-10T11:30:00Z",
-  },
-  {
-    id: "exp-3",
-    orgId: "org-1",
-    expenseNo: "EXP-2411-0003",
-    category: "Packaging",
-    description: "Corrugated Boxes, Bubble Wrap & Thermal Paper Rolls",
-    vendorName: "PackRight India Pvt Ltd",
-    vendorGstin: "27AABCP4412M1Z9",
-    baseAmount: 4200,
-    hasGstItc: true,
-    gstRate: 12,
-    gstAmount: 504,
-    totalAmount: 4704,
-    paymentMode: "Cash",
-    accountId: "acc-cash-1",
-    accountName: "Cash-in-Hand (Counter Drawer)",
-    expenseDate: "2024-11-14",
-    receiptRef: "PR-8821",
-    createdAt: "2024-11-14T15:20:00Z",
-  },
-  {
-    id: "exp-4",
-    orgId: "org-1",
-    expenseNo: "EXP-2411-0004",
-    category: "Salaries",
-    description: "Staff Mid-Month Advance — Store Counter & Stock Team",
-    vendorName: "Internal Payroll",
-    baseAmount: 32000,
-    hasGstItc: false,
-    gstRate: 0,
-    gstAmount: 0,
-    totalAmount: 32000,
-    paymentMode: "Bank_Transfer",
-    accountId: "acc-bank-2",
-    accountName: "ICICI Business Savings",
-    expenseDate: "2024-11-15",
-    receiptRef: "SAL-NOV-ADV",
-    createdAt: "2024-11-15T18:00:00Z",
-  },
-]
+const INITIAL_EXPENSES: ExpenseEntry[] = []
 
 interface OperationsState {
   hydratedOrgId: string | null
@@ -294,6 +53,10 @@ interface OperationsState {
 
   // Expense mutations (debits linked Cash/Bank account)
   addExpense: (expense: Omit<ExpenseEntry, "id" | "expenseNo" | "createdAt" | "accountName">) => ExpenseEntry
+  softDeleteExpense: (expenseId: string) => ExpenseEntry | null
+  restoreExpense: (expense: ExpenseEntry) => void
+  softDeleteCheque: (chequeId: string) => ChequeEntry | null
+  restoreCheque: (cheque: ChequeEntry) => void
 
   // POS mutations (credits split Cash/Bank accounts)
   recordPOSCheckoutSplits: (params: {
@@ -504,6 +267,111 @@ export const useOperationsStore = create<OperationsState>((set, get) => ({
     }))
 
     return entry
+  },
+
+  softDeleteExpense: (expenseId) => {
+    const { expenses, accounts, transactions } = get()
+    const target = expenses.find((e) => e.id === expenseId)
+    if (!target) return null
+
+    const updatedAccounts = target.accountId
+      ? accounts.map((a) =>
+          a.id === target.accountId
+            ? { ...a, currentBalance: a.currentBalance + target.totalAmount }
+            : a
+        )
+      : accounts
+
+    set({
+      accounts: updatedAccounts,
+      expenses: expenses.filter((e) => e.id !== expenseId),
+      transactions: transactions.filter(
+        (t) => !(t.txnType === "expense" && t.referenceNo === target.expenseNo)
+      ),
+    })
+    return target
+  },
+
+  restoreExpense: (expense) => {
+    const { expenses, accounts, transactions } = get()
+    if (expenses.some((e) => e.id === expense.id)) return
+
+    const acc = accounts.find((a) => a.id === expense.accountId)
+    let updatedAccounts = accounts
+    const restoredTxns: BankTransaction[] = []
+
+    if (acc) {
+      const nextBal = acc.currentBalance - expense.totalAmount
+      updatedAccounts = accounts.map((a) =>
+        a.id === acc.id ? { ...a, currentBalance: nextBal } : a
+      )
+      restoredTxns.push({
+        id: `btxn-exp-restored-${Date.now()}`,
+        orgId: expense.orgId,
+        accountId: acc.id,
+        accountName: acc.accountName,
+        txnType: "expense",
+        direction: "out",
+        amount: expense.totalAmount,
+        runningBalance: nextBal,
+        paymentMode: expense.paymentMode,
+        referenceNo: expense.expenseNo,
+        description: `${expense.category}: ${expense.description} (Restored)`,
+        txnDate: expense.expenseDate,
+        createdAt: new Date().toISOString(),
+      })
+    }
+
+    set({
+      accounts: updatedAccounts,
+      transactions: [...restoredTxns, ...transactions],
+      expenses: [
+        { ...expense, accountName: expense.accountName ?? acc?.accountName ?? null },
+        ...expenses,
+      ],
+    })
+  },
+
+  softDeleteCheque: (chequeId) => {
+    const { cheques, accounts } = get()
+    const target = cheques.find((c) => c.id === chequeId)
+    if (!target) return null
+
+    let updatedAccounts = accounts
+    if (target.status === "cleared" && target.bankAccountId) {
+      const reverseDelta = target.direction === "received" ? -target.amount : target.amount
+      updatedAccounts = accounts.map((a) =>
+        a.id === target.bankAccountId
+          ? { ...a, currentBalance: a.currentBalance + reverseDelta }
+          : a
+      )
+    }
+
+    set({
+      accounts: updatedAccounts,
+      cheques: cheques.filter((c) => c.id !== chequeId),
+    })
+    return target
+  },
+
+  restoreCheque: (cheque) => {
+    const { cheques, accounts } = get()
+    if (cheques.some((c) => c.id === cheque.id)) return
+
+    let updatedAccounts = accounts
+    if (cheque.status === "cleared" && cheque.bankAccountId) {
+      const applyDelta = cheque.direction === "received" ? cheque.amount : -cheque.amount
+      updatedAccounts = accounts.map((a) =>
+        a.id === cheque.bankAccountId
+          ? { ...a, currentBalance: a.currentBalance + applyDelta }
+          : a
+      )
+    }
+
+    set({
+      accounts: updatedAccounts,
+      cheques: [cheque, ...cheques],
+    })
   },
 
   recordPOSCheckoutSplits: ({ invoiceNo, customerName, splits, date }) => {

@@ -49,8 +49,10 @@ export function ItemsTable({
   onDeleteItem,
   onToggleStorefront,
 }: ItemsTableProps) {
-  const isAdmin = userRole === "super_admin" || userRole === "admin"
-  const canEditInventory = isAdmin || userRole === "stock_manager"
+  const isAdmin =
+    userRole === "main_super_admin" || userRole === "super_admin" || userRole === "admin"
+  const canEditInventory =
+    isAdmin || userRole === "store_manager" || userRole === "stock_manager"
   const allIds = React.useMemo(() => data.map((d) => d.id), [data])
   const allSelected = data.length > 0 && data.every((d) => selectedIds.includes(d.id))
 

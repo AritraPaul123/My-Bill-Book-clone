@@ -125,7 +125,7 @@ export function BulkAddItemsModal({
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = "mybillbook-bulk-items-template.csv"
+    a.download = "rj-tech-bulk-items-template.csv"
     a.click()
     URL.revokeObjectURL(url)
   }

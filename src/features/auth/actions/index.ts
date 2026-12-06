@@ -394,31 +394,14 @@ export async function createBusinessAction(
       }
     }
 
-    // Graceful demo-mode fallback when browsing without a live Supabase session
     return {
-      success: true,
-      data: {
-        id: `org-${Date.now()}`,
-        name: parsed.data.name,
-        gstin: parsed.data.gstin || undefined,
-        storefrontSlug: slug,
-        storefrontEnabled: true,
-        role: "super_admin",
-        fallback: true,
-      },
+      success: false,
+      error: "Please sign in to create a business profile.",
     }
-  } catch {
+  } catch (err: unknown) {
     return {
-      success: true,
-      data: {
-        id: `org-${Date.now()}`,
-        name: parsed.data.name,
-        gstin: parsed.data.gstin || undefined,
-        storefrontSlug: slug,
-        storefrontEnabled: true,
-        role: "super_admin",
-        fallback: true,
-      },
+      success: false,
+      error: getErrorMessage(err, "Failed to create business profile."),
     }
   }
 }
@@ -429,24 +412,6 @@ export async function createBusinessAction(
 export async function getInvitationPreviewAction(token: string): Promise<InvitationPreview> {
   if (!token || token.length < 6) {
     return { found: false }
-  }
-
-  // Support local demo invite tokens created in Settings before SQL migration is run
-  if (token.startsWith("demo-inv-")) {
-    return {
-      found: true,
-      id: token,
-      orgId: "org-1",
-      orgName: "TechMatrix Enterprises",
-      orgGstin: "27AABCU9603R1ZX",
-      fullName: "Invited Team Member",
-      email: "staff@techmatrix.in",
-      role: "salesman",
-      status: "pending",
-      expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(),
-      createdAt: new Date().toISOString(),
-      isDemo: true,
-    }
   }
 
   try {
@@ -482,17 +447,6 @@ export async function acceptInvitationAction(
     return {
       success: false,
       error: `Too many invite attempts. Please retry in ${rl.retryAfterSec} seconds.`,
-    }
-  }
-
-  if (token.startsWith("demo-inv-")) {
-    return {
-      success: true,
-      data: {
-        orgId: "org-1",
-        orgName: "TechMatrix Enterprises",
-        role: "salesman",
-      },
     }
   }
 

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { useLayoutStore, type UserRole } from "./layout-store"
+import { usePlatformStore } from "@/features/platform/hooks/use-platform-store"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,9 +37,25 @@ export function BusinessProfileSwitcher() {
     setActiveBusiness,
     addBusiness,
     activeRole,
-    setActiveRole,
+    activeSuperAdminId,
     setAuthSession,
   } = useLayoutStore()
+
+  const { superAdmins, retailers } = usePlatformStore()
+
+  const visibleBusinesses = React.useMemo(() => {
+    if (activeRole !== "super_admin") return businesses
+    const sa = superAdmins.find((s) => s.id === activeSuperAdminId) ?? superAdmins[0]
+    if (!sa) return businesses
+    const areaSet = new Set(sa.assignedAreaIds)
+    const allowedIds = new Set(
+      retailers
+        .filter((r) => r.onboardedBySuperAdminId === sa.id || areaSet.has(r.areaId))
+        .map((r) => r.id)
+    )
+    const filtered = businesses.filter((b) => allowedIds.has(b.id))
+    return filtered.length > 0 ? filtered : businesses
+  }, [activeRole, activeSuperAdminId, businesses, retailers, superAdmins])
 
   const [createOpen, setCreateOpen] = React.useState(false)
   const [bizName, setBizName] = React.useState("")
@@ -47,15 +64,6 @@ export function BusinessProfileSwitcher() {
   const [bizError, setBizError] = React.useState<string | null>(null)
   const [creating, setCreating] = React.useState(false)
   const [signingOut, setSigningOut] = React.useState(false)
-
-  const roles: { label: string; role: UserRole }[] = [
-    { label: "Super Admin (Full Access)", role: "super_admin" },
-    { label: "Admin (Standard Access)", role: "admin" },
-    { label: "Salesman (Price Masked)", role: "salesman" },
-    { label: "Stock Manager", role: "stock_manager" },
-    { label: "Partner", role: "partner" },
-    { label: "Delivery Boy (Fulfillment)", role: "delivery_boy" },
-  ]
 
   const handleSignOut = async () => {
     setSigningOut(true)
@@ -101,8 +109,7 @@ export function BusinessProfileSwitcher() {
               {activeBusiness.name}
             </span>
             <span className="text-[10px] text-muted-foreground capitalize truncate">
-              {activeRole.replace("_", " ")}
-              {authUser ? "" : " · Demo"}
+              {activeRole.replace(/_/g, " ")}
             </span>
           </div>
           <ChevronDown className="h-3.5 w-3.5 text-muted-foreground ml-auto shrink-0" />
@@ -127,7 +134,7 @@ export function BusinessProfileSwitcher() {
             </div>
           ) : (
             <div className="px-2 py-1.5 mb-1 rounded-md bg-muted/50 flex items-center justify-between gap-2">
-              <span className="text-[11px] text-muted-foreground">Browsing in Demo Mode</span>
+              <span className="text-[11px] text-muted-foreground">Not signed in</span>
               <button
                 type="button"
                 onClick={() => router.push("/login")}
@@ -140,9 +147,9 @@ export function BusinessProfileSwitcher() {
 
           <DropdownMenuGroup>
             <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-              Switch Organization
+              {activeRole === "super_admin" ? "My Territory Retailers" : "Switch Retailer"}
             </DropdownMenuLabel>
-            {businesses.map((biz) => (
+            {visibleBusinesses.map((biz) => (
               <DropdownMenuItem
                 key={biz.id}
                 onClick={() => setActiveBusiness(biz)}
@@ -172,26 +179,6 @@ export function BusinessProfileSwitcher() {
               <PlusCircle className="h-4 w-4" />
               <span>Create New Business</span>
             </DropdownMenuItem>
-          </DropdownMenuGroup>
-
-          <DropdownMenuSeparator className="my-1" />
-
-          <DropdownMenuGroup>
-            <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-              Simulate Role (RBAC)
-            </DropdownMenuLabel>
-            {roles.map(({ label, role }) => (
-              <DropdownMenuItem
-                key={role}
-                onClick={() => setActiveRole(role)}
-                className="flex items-center justify-between cursor-pointer text-xs py-1.5"
-              >
-                <span>{label}</span>
-                {activeRole === role && (
-                  <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                )}
-              </DropdownMenuItem>
-            ))}
           </DropdownMenuGroup>
 
           <DropdownMenuSeparator className="my-1" />
