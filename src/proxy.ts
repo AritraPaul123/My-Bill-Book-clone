@@ -105,6 +105,26 @@ export async function proxy(request: NextRequest) {
     return applySecurityHeaders(NextResponse.redirect(url))
   }
 
+  // Redirect unauthenticated users on protected workspace routes to /login
+  const isPublicPath =
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname === "/offline" ||
+    pathname === "/manifest.webmanifest" ||
+    pathname.startsWith("/invite/") ||
+    pathname.startsWith("/store/") ||
+    pathname.startsWith("/auth/") ||
+    pathname.startsWith("/api/")
+
+  if (!user && !isPublicPath) {
+    const url = request.nextUrl.clone()
+    url.pathname = "/login"
+    url.search = pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : ""
+    return applySecurityHeaders(NextResponse.redirect(url))
+  }
+
   return applySecurityHeaders(supabaseResponse)
 }
 

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { useLayoutStore, type UserRole } from "./layout-store"
+import { useLayoutStore } from "./layout-store"
 import { usePlatformStore } from "@/features/platform/hooks/use-platform-store"
 import {
   DropdownMenu,
@@ -16,13 +16,20 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
   Building2,
   Check,
   ChevronDown,
   PlusCircle,
   LogOut,
   LogIn,
-  X,
   Loader2,
   UserCheck,
 } from "lucide-react"
@@ -204,26 +211,47 @@ export function BusinessProfileSwitcher() {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Inline Create Business Modal */}
-      {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-background rounded-xl border shadow-2xl w-full max-w-md p-5 space-y-4">
-            <div className="flex items-center justify-between border-b pb-3">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-primary" />
-                <h2 className="text-base font-semibold">Create New Business</h2>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                onClick={() => setCreateOpen(false)}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
+      {/* Portal-rendered Create Business Modal (escapes TopHeader backdrop-blur clipping) */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="sm:max-w-md p-5">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Building2 className="h-4 w-4 text-primary" />
+              Create New Business
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Register your business workspace to start billing, inventory, and staff management.
+            </DialogDescription>
+          </DialogHeader>
 
-            <form onSubmit={handleCreateBusiness} className="space-y-3">
+          {!authUser ? (
+            <div className="space-y-3 pt-1">
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                Please sign in or create an account first to register a new business profile.
+              </div>
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCreateOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setCreateOpen(false)
+                    router.push("/signup")
+                  }}
+                >
+                  Create Account / Sign In
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <form onSubmit={handleCreateBusiness} className="space-y-3 pt-1">
               {bizError && (
                 <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
                   {bizError}
@@ -257,7 +285,7 @@ export function BusinessProfileSwitcher() {
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <DialogFooter className="gap-2 pt-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -270,11 +298,11 @@ export function BusinessProfileSwitcher() {
                   {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {creating ? "Creating…" : "Create Business"}
                 </Button>
-              </div>
+              </DialogFooter>
             </form>
-          </div>
-        </div>
-      )}
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

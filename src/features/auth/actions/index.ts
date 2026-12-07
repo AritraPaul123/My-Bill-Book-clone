@@ -1,6 +1,7 @@
 "use server"
 
 import { createClient } from "@/lib/supabase/server"
+import { createClient as createServiceClient } from "@supabase/supabase-js"
 import { revalidatePath } from "next/cache"
 import { headers } from "next/headers"
 import {
@@ -361,34 +362,87 @@ export async function createBusinessAction(
       data: { user },
     } = await supabase.auth.getUser()
 
-    if (user) {
-      const { data, error } = await supabase.rpc("bootstrap_organization", {
-        p_name: parsed.data.name,
-        p_gstin: parsed.data.gstin || null,
-        p_phone: parsed.data.phone || null,
-        p_email: user.email ?? null,
-        p_address: parsed.data.address || null,
-        p_storefront_slug: slug,
-      })
+    if (!user) {
+      return {
+        success: false,
+        error: "Please sign in or create an account first to create a business.",
+      }
+    }
 
-      if (!error && data && typeof data === "object") {
-        const org = data as {
-          id: string
-          name: string
-          gstin?: string | null
-          storefront_slug?: string | null
-          storefront_enabled?: boolean
-        }
+    const { data, error } = await supabase.rpc("bootstrap_organization", {
+      p_name: parsed.data.name,
+      p_gstin: parsed.data.gstin || null,
+      p_phone: parsed.data.phone || null,
+      p_email: user.email ?? null,
+      p_address: parsed.data.address || null,
+      p_storefront_slug: slug,
+    })
+
+    if (!error && data && typeof data === "object") {
+      const org = data as {
+        id: string
+        name: string
+        gstin?: string | null
+        storefront_slug?: string | null
+        storefront_enabled?: boolean
+        role?: UserRole
+      }
+      revalidatePath("/", "layout")
+      return {
+        success: true,
+        data: {
+          id: org.id,
+          name: org.name,
+          gstin: org.gstin ?? undefined,
+          storefrontSlug: org.storefront_slug ?? slug,
+          storefrontEnabled: org.storefront_enabled ?? true,
+          role: org.role ?? "admin",
+        },
+      }
+    }
+
+    // Fallback via service role client if `bootstrap_organization` RPC has not been updated yet
+    const supaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+    if (supaUrl && serviceKey) {
+      const adminDb = createServiceClient(supaUrl, serviceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+      const uniqueSlug = `${slug}-${Math.random().toString(36).slice(2, 7)}`
+      const { data: insertedOrg, error: orgErr } = await adminDb
+        .from("organizations")
+        .insert({
+          name: parsed.data.name.trim(),
+          gstin: parsed.data.gstin || null,
+          phone: parsed.data.phone || null,
+          email: user.email ?? null,
+          address: parsed.data.address || null,
+          storefront_slug: uniqueSlug,
+          storefront_enabled: true,
+        })
+        .select("id, name, gstin, storefront_slug, storefront_enabled")
+        .single()
+
+      if (!orgErr && insertedOrg) {
+        await adminDb.from("organization_members").upsert(
+          {
+            org_id: insertedOrg.id,
+            user_id: user.id,
+            role: "admin",
+            is_active: true,
+          },
+          { onConflict: "org_id,user_id" }
+        )
         revalidatePath("/", "layout")
         return {
           success: true,
           data: {
-            id: org.id,
-            name: org.name,
-            gstin: org.gstin ?? undefined,
-            storefrontSlug: org.storefront_slug ?? slug,
-            storefrontEnabled: org.storefront_enabled ?? true,
-            role: "super_admin",
+            id: String(insertedOrg.id),
+            name: String(insertedOrg.name),
+            gstin: insertedOrg.gstin ? String(insertedOrg.gstin) : undefined,
+            storefrontSlug: String(insertedOrg.storefront_slug ?? uniqueSlug),
+            storefrontEnabled: Boolean(insertedOrg.storefront_enabled ?? true),
+            role: "admin",
           },
         }
       }
@@ -396,7 +450,7 @@ export async function createBusinessAction(
 
     return {
       success: false,
-      error: "Please sign in to create a business profile.",
+      error: error?.message ?? "Failed to create business in database. Please run migration 023_fix_bootstrap_organization.sql.",
     }
   } catch (err: unknown) {
     return {
