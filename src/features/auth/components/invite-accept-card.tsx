@@ -25,6 +25,29 @@ import {
 } from "../actions"
 import type { AuthUserSummary, InvitationPreview } from "../types"
 
+function formatRoleLabel(role?: UserRole | null): string {
+  switch (role) {
+    case "main_super_admin":
+      return "Main Super Admin"
+    case "super_admin":
+      return "Area Super Admin"
+    case "admin":
+      return "Retailer Admin (Shop Owner)"
+    case "store_manager":
+      return "Store Manager"
+    case "stock_manager":
+      return "Stock Manager"
+    case "salesman":
+      return "Sales Staff / Cashier"
+    case "delivery_boy":
+      return "Delivery Boy"
+    case "partner":
+      return "Partner"
+    default:
+      return (role ?? "salesman").replace(/_/g, " ")
+  }
+}
+
 interface InviteAcceptCardProps {
   token: string
   invitation: InvitationPreview
@@ -106,9 +129,12 @@ export function InviteAcceptCard({
     setAcceptedRole(targetRole)
     setAcceptedOrg(targetOrgName)
     setTimeout(() => {
-      router.push("/")
-      router.refresh()
-    }, 1100)
+      window.location.assign(
+        targetRole === "super_admin" || targetRole === "main_super_admin"
+          ? "/platform"
+          : "/"
+      )
+    }, 900)
   }
 
   if (!invitation.found) {
@@ -168,8 +194,8 @@ export function InviteAcceptCard({
         <h2 className="text-base font-semibold">Welcome to {acceptedOrg}!</h2>
         <p className="text-xs text-muted-foreground">
           Entering RJ Tech with your assigned role:{" "}
-          <strong className="capitalize text-foreground">
-            {(acceptedRole ?? invitation.role ?? "salesman").replace(/_/g, " ")}
+          <strong className="text-foreground">
+            {formatRoleLabel(acceptedRole ?? invitation.role)}
           </strong>
           …
         </p>
@@ -196,9 +222,9 @@ export function InviteAcceptCard({
               )}
             </div>
           </div>
-          <Badge variant="outline" className="capitalize gap-1 text-xs">
+          <Badge variant="outline" className="gap-1 text-xs">
             <ShieldCheck className="h-3 w-3 text-primary" />
-            {(invitation.role ?? "salesman").replace("_", " ")}
+            {formatRoleLabel(invitation.role)}
           </Badge>
         </div>
 
@@ -270,7 +296,7 @@ export function InviteAcceptCard({
             )}
             {loading
               ? "Entering RJ Tech…"
-              : `Accept & Enter as ${(invitation.role ?? "salesman").replace(/_/g, " ")}`}
+              : `Accept & Enter as ${formatRoleLabel(invitation.role)}`}
           </Button>
         </div>
       ) : (
@@ -357,7 +383,7 @@ export function InviteAcceptCard({
               if (signUpRes.needsEmailConfirmation) {
                 setLoading(false)
                 setInfoNotice(
-                  `Account created! Please click the verification link sent to ${inviteEmail} to automatically complete joining as ${(invitation.role ?? "salesman").replace(/_/g, " ")}.`
+                  `Account created! Please click the verification link sent to ${inviteEmail} to automatically complete joining as ${formatRoleLabel(invitation.role)}.`
                 )
                 return
               }
@@ -387,12 +413,12 @@ export function InviteAcceptCard({
             {authMode === "signup" ? (
               <>
                 <strong>{invitation.email}</strong> is not registered on RJ Tech yet. Create a new password below to enter as{" "}
-                <strong className="capitalize">{(invitation.role ?? "salesman").replace(/_/g, " ")}</strong>.
+                <strong>{formatRoleLabel(invitation.role)}</strong>.
               </>
             ) : (
               <>
                 <strong>{invitation.email}</strong> is already registered on RJ Tech. Log in using your password to enter as{" "}
-                <strong className="capitalize">{(invitation.role ?? "salesman").replace(/_/g, " ")}</strong>.
+                <strong>{formatRoleLabel(invitation.role)}</strong>.
               </>
             )}
           </div>

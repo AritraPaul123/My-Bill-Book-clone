@@ -25,7 +25,7 @@ export function AuthSessionSync() {
     let active = true
     getAuthSessionAction().then((payload) => {
       if (!active) return
-      setAuthSession(payload.user, payload.businesses)
+      setAuthSession(payload.user, payload.businesses, payload.platformRole)
     })
     return () => {
       active = false

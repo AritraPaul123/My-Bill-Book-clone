@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { toast } from "@/components/ui/toast"
 import { DataTable } from "@/components/ui/data-table"
 import { formatINR } from "@/lib/utils"
 import { useLayoutStore } from "@/components/layout/layout-store"
@@ -37,6 +38,8 @@ import {
   type ChequeFormValues,
 } from "../schemas"
 import {
+  createBankAccountAction,
+  createChequeAction,
   createContraTransferAction,
   updateChequeStatusAction,
   deleteChequeAction,
@@ -520,9 +523,15 @@ export function BankingDashboard() {
           accounts={accounts}
           onClose={() => setShowContraModal(false)}
           onTransfer={async (values) => {
-            await createContraTransferAction({ orgId: activeBusiness.id, ...values })
+            const res = await createContraTransferAction({ orgId: activeBusiness.id, ...values })
+            if (!res.success) {
+              const msg = res.error ?? "Contra transfer failed."
+              toast.add({ title: msg, type: "error" })
+              throw new Error(msg)
+            }
             recordContraTransfer(values)
             setShowContraModal(false)
+            toast.add({ title: "Contra transfer recorded.", type: "success" })
           }}
         />
       )}
@@ -532,7 +541,21 @@ export function BankingDashboard() {
         <AddAccountModal
           orgId={activeBusiness.id}
           onClose={() => setShowAddAccount(false)}
-          onAdd={(values) => {
+          onAdd={async (values) => {
+            const res = await createBankAccountAction({
+              orgId: activeBusiness.id,
+              callerRole: activeRole,
+              accountName: values.accountName,
+              accountType: values.accountType,
+              bankName: values.bankName || undefined,
+              accountNumber: values.accountNumber || undefined,
+              ifscCode: values.ifscCode || undefined,
+              openingBalance: values.openingBalance,
+            })
+            if (!res.success) {
+              toast.add({ title: res.error ?? "Failed to save account.", type: "error" })
+              return
+            }
             addAccount({
               orgId: activeBusiness.id,
               accountName: values.accountName,
@@ -547,6 +570,7 @@ export function BankingDashboard() {
               isActive: true,
             })
             setShowAddAccount(false)
+            toast.add({ title: `Saved "${values.accountName}" to Cash & Bank.`, type: "success" })
           }}
         />
       )}
@@ -557,7 +581,24 @@ export function BankingDashboard() {
           orgId={activeBusiness.id}
           accounts={accounts.filter((a) => a.accountType === "bank")}
           onClose={() => setShowChequeModal(false)}
-          onAdd={(values) => {
+          onAdd={async (values) => {
+            const bankAcc = accounts.find((a) => a.id === values.bankAccountId)
+            const res = await createChequeAction({
+              orgId: activeBusiness.id,
+              callerRole: activeRole,
+              chequeNo: values.chequeNo,
+              direction: values.direction,
+              partyName: values.partyName,
+              bankAccountId: values.bankAccountId,
+              bankName: values.drawerBank || bankAcc?.bankName || bankAcc?.accountName || "Bank",
+              amount: values.amount,
+              chequeDate: values.chequeDate,
+            })
+            if (!res.success) {
+              const msg = res.error ?? "Failed to save cheque."
+              toast.add({ title: msg, type: "error" })
+              throw new Error(msg)
+            }
             addCheque({
               orgId: activeBusiness.id,
               chequeNo: values.chequeNo,
@@ -570,6 +611,7 @@ export function BankingDashboard() {
               notes: values.notes || null,
             })
             setShowChequeModal(false)
+            toast.add({ title: `Cheque #${values.chequeNo} recorded.`, type: "success" })
           }}
         />
       )}
@@ -617,7 +659,23 @@ function ContraTransferModal({
           </Button>
         </div>
 
-        <form onSubmit={form.handleSubmit(onTransfer)} className="space-y-3" data-org={orgId}>
+        <form
+          onSubmit={form.handleSubmit(
+            async (vals) => {
+              try {
+                await onTransfer(vals)
+              } catch (err) {
+                alert(err instanceof Error ? err.message : "Contra transfer failed.")
+              }
+            },
+            (errs) => {
+              const first = Object.values(errs)[0]?.message
+              alert(typeof first === "string" ? first : "Please check all required transfer fields.")
+            }
+          )}
+          className="space-y-3"
+          data-org={orgId}
+        >
           <div className="space-y-1">
             <label className="text-sm font-medium">From Account *</label>
             <Controller
@@ -710,7 +768,23 @@ function AddAccountModal({
           </Button>
         </div>
 
-        <form onSubmit={form.handleSubmit(onAdd)} className="space-y-3" data-org={orgId}>
+        <form
+          onSubmit={form.handleSubmit(
+            async (vals) => {
+              try {
+                await onAdd(vals)
+              } catch (err) {
+                alert(err instanceof Error ? err.message : "Failed to save cheque.")
+              }
+            },
+            (errs) => {
+              const first = Object.values(errs)[0]?.message
+              alert(typeof first === "string" ? first : "Please check all required cheque fields.")
+            }
+          )}
+          className="space-y-3"
+          data-org={orgId}
+        >
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-sm font-medium">Account Name *</label>
@@ -793,7 +867,23 @@ function AddChequeModal({
           </Button>
         </div>
 
-        <form onSubmit={form.handleSubmit(onAdd)} className="space-y-3" data-org={orgId}>
+        <form
+          onSubmit={form.handleSubmit(
+            async (vals) => {
+              try {
+                await onAdd(vals)
+              } catch (err) {
+                alert(err instanceof Error ? err.message : "Failed to save cheque.")
+              }
+            },
+            (errs) => {
+              const first = Object.values(errs)[0]?.message
+              alert(typeof first === "string" ? first : "Please check all required cheque fields.")
+            }
+          )}
+          className="space-y-3"
+          data-org={orgId}
+        >
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-sm font-medium">Cheque No *</label>

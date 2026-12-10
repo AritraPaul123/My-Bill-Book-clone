@@ -117,6 +117,41 @@ export async function getSalesOverviewSeriesAction(
   }
 }
 
+export interface VisibleSuperAdminInfo {
+  id: string
+  fullName: string
+  email: string
+  phone?: string
+}
+
+/**
+ * Returns the onboarding Area Super Admin / Main Super Admin ONLY when the signed-in
+ * user has `can_view_super_admin = TRUE` (enforced inside `get_org_super_admin_if_visible`).
+ */
+export async function getVisibleSuperAdminAction(
+  orgId: string
+): Promise<VisibleSuperAdminInfo | null> {
+  if (!orgId) return null
+  try {
+    const supabase = await createClient()
+    const { data, error } = await supabase.rpc("get_org_super_admin_if_visible", {
+      p_org_id: orgId,
+    })
+    if (error || !data || typeof data !== "object" || !("email" in data)) {
+      return null
+    }
+    const row = data as VisibleSuperAdminInfo
+    return {
+      id: String(row.id),
+      fullName: String(row.fullName),
+      email: String(row.email),
+      phone: row.phone ? String(row.phone) : undefined,
+    }
+  } catch {
+    return null
+  }
+}
+
 /**
  * Fetches Latest Transactions via Postgres RPC `get_latest_transactions`.
  */

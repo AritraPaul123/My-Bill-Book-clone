@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useForm, useFieldArray, Controller, type Resolver } from "react-hook-form"
+import { useForm, useFieldArray, useWatch, Controller, type Resolver } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Plus, Trash2, ChevronDown, ChevronUp, Gift, AlertTriangle, Package } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { formatINR } from "@/lib/utils"
 import { getItemsForRoleAction } from "@/features/items/actions"
+import { getPartiesAction } from "@/features/parties/actions"
 import { InvoiceFormSchema, type InvoiceFormValues } from "../schemas"
 import type { Invoice, InvoiceReversalReceipt, InvoiceType, PaymentMode } from "../types"
 import {
@@ -75,11 +76,7 @@ interface PartyOption {
   customerTier?: string
 }
 
-const DEMO_PARTIES: PartyOption[] = [
-  { id: "party-001", name: "Rajan Electronics", gstin: "27AABCR1234B1Z5", stateCode: "27", loyaltyPoints: 480, customDiscountPct: 5, customerTier: "VIP" },
-  { id: "party-002", name: "Priya Fashion House", stateCode: "27", loyaltyPoints: 120, customDiscountPct: 2, customerTier: "Regular" },
-  { id: "party-003", name: "MK Traders", gstin: "29AABCM5678D1Z3", stateCode: "29", loyaltyPoints: 0, customDiscountPct: 0, customerTier: "One-time" },
-]
+const DEMO_PARTIES: PartyOption[] = []
 
 // ---------------------------------------------------------------------------
 // Line item calculation helper
@@ -130,6 +127,7 @@ export function SalesInvoiceForm({
   const [isInterstate, setIsInterstate] = React.useState(initialInvoice?.isInterstate ?? false)
   const [submitting, setSubmitting] = React.useState(false)
   const [submitError, setSubmitError] = React.useState<string | null>(null)
+  const [partyOptions, setPartyOptions] = React.useState<PartyOption[]>([])
   const [salesCatalog, setSalesCatalog] = React.useState<
     Array<{
       id: string
@@ -143,44 +141,49 @@ export function SalesInvoiceForm({
       taxRate: number
       currentStock: number
     }>
-  >([
-    {
-      id: "item-4",
-      itemCode: "ITM-MXM-3S",
-      name: "Logitech MX Master 3S Wireless Mouse",
-      hsnSac: "84716060",
-      unit: "PCS",
-      purchaseUnit: "BOX",
-      unitsPerPack: 10,
-      salePrice: 9495,
-      taxRate: 18,
-      currentStock: 45,
-    },
-    {
-      id: "item-5",
-      itemCode: "ITM-CBL-USBC",
-      name: "Anker 100W Braided USB-C Cable (2m)",
-      hsnSac: "85444299",
-      unit: "PCS",
-      purchaseUnit: "CARTON",
-      unitsPerPack: 24,
-      salePrice: 799,
-      taxRate: 18,
-      currentStock: 72,
-    },
-    {
-      id: "item-1",
-      itemCode: "ITM-MBP-16M3",
-      name: "MacBook Pro 16-inch M3 Max",
-      hsnSac: "84713010",
-      unit: "PCS",
-      purchaseUnit: null,
-      unitsPerPack: 1,
-      salePrice: 349900,
-      taxRate: 18,
-      currentStock: 12,
-    },
-  ])
+  >([])
+
+  React.useEffect(() => {
+    let active = true
+    if (!orgId) return
+    Promise.all([getPartiesAction(orgId), getItemsForRoleAction(orgId)]).then(
+      ([partiesRes, itemsRes]) => {
+        if (!active) return
+        if (partiesRes.data) {
+          setPartyOptions(
+            partiesRes.data.map((pt) => ({
+              id: pt.id,
+              name: pt.name,
+              gstin: pt.gstin ?? undefined,
+              stateCode: pt.gstin ? pt.gstin.slice(0, 2) : "27",
+              loyaltyPoints: Number(pt.loyaltyPoints ?? 0),
+              customDiscountPct: Number(pt.customDiscountPct ?? 0),
+              customerTier: pt.customerTier ?? "Regular",
+            }))
+          )
+        }
+        if (itemsRes.data) {
+          setSalesCatalog(
+            itemsRes.data.map((it) => ({
+              id: it.id,
+              itemCode: it.itemCode,
+              name: it.name,
+              hsnSac: it.hsnSac,
+              unit: it.unit || "PCS",
+              purchaseUnit: it.purchaseUnit,
+              unitsPerPack: it.unitsPerPack || 1,
+              salePrice: it.salePrice,
+              taxRate: it.taxRate,
+              currentStock: it.currentStock,
+            }))
+          )
+        }
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [orgId])
 
   React.useEffect(() => {
     let active = true
@@ -265,9 +268,9 @@ export function SalesInvoiceForm({
   })
 
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" })
-  const watchedItems = form.watch("items")
-  const watchedLoyaltyRedeemed = form.watch("loyaltyPointsRedeemed") ?? 0
-  const watchedPos = form.watch("placeOfSupply")
+  const watchedItems = useWatch({ control: form.control, name: "items" }) ?? []
+  const watchedLoyaltyRedeemed = useWatch({ control: form.control, name: "loyaltyPointsRedeemed" }) ?? 0
+  const watchedPos = useWatch({ control: form.control, name: "placeOfSupply" })
 
   // Authoritative Indian GST Supply Regime (handles SEZ same-state IGST, UTGST, PoS vs GSTIN mismatch)
   const gstRegime = React.useMemo(
@@ -287,7 +290,7 @@ export function SalesInvoiceForm({
   }, [gstRegime.isInterstate, form])
 
   // Totals (Exact Zero-Paisa-Drift GST math: cgst + sgst === totalTax)
-  const totals = React.useMemo(() => {
+  const totals = (() => {
     let subtotal = 0, discountAmount = 0, taxableAmount = 0
     let cgstAmount = 0, sgstAmount = 0, igstAmount = 0
     for (const item of watchedItems) {
@@ -320,10 +323,10 @@ export function SalesInvoiceForm({
       loyaltyDiscount,
       grandTotal,
     }
-  }, [watchedItems, gstRegime, watchedLoyaltyRedeemed])
+  })()
 
   const handlePartyChange = (partyId: string) => {
-    const party = DEMO_PARTIES.find((p) => p.id === partyId) ?? null
+    const party = partyOptions.find((p) => p.id === partyId) ?? null
     setSelectedParty(party)
     form.setValue("partyId", partyId)
     if (party?.stateCode) {
@@ -526,7 +529,7 @@ export function SalesInvoiceForm({
             className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
           >
             <option value="">— Select Customer —</option>
-            {DEMO_PARTIES.map((p) => (
+            {partyOptions.map((p) => (
               <option key={p.id} value={p.id}>{p.name}{p.customerTier ? ` (${p.customerTier})` : ""}</option>
             ))}
           </select>
@@ -768,7 +771,8 @@ export function SalesInvoiceForm({
 
                 <div className="grid grid-cols-12 gap-2 items-center">
                   {/* Item Name */}
-                  <div className="col-span-12 md:col-span-3">
+                  <div className="col-span-12 md:col-span-3 space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Item Name *</label>
                     <Input
                       placeholder="Item name *"
                       {...form.register(`items.${idx}.itemName`)}
@@ -781,7 +785,8 @@ export function SalesInvoiceForm({
                     )}
                   </div>
                   {/* Unit */}
-                  <div className="col-span-4 md:col-span-1">
+                  <div className="col-span-4 md:col-span-1 space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Unit</label>
                     <Input
                       placeholder="Unit"
                       {...form.register(`items.${idx}.unit`)}
@@ -789,7 +794,8 @@ export function SalesInvoiceForm({
                     />
                   </div>
                   {/* Qty */}
-                  <div className="col-span-4 md:col-span-1">
+                  <div className="col-span-4 md:col-span-1 space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Qty</label>
                     <Input
                       type="number"
                       min={0}
@@ -800,7 +806,8 @@ export function SalesInvoiceForm({
                     />
                   </div>
                   {/* Rate */}
-                  <div className="col-span-4 md:col-span-2">
+                  <div className="col-span-4 md:col-span-2 space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Rate (₹)</label>
                     <Input
                       type="number"
                       min={0}
@@ -811,7 +818,8 @@ export function SalesInvoiceForm({
                     />
                   </div>
                   {/* Discount % */}
-                  <div className="col-span-4 md:col-span-1">
+                  <div className="col-span-4 md:col-span-1 space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Disc %</label>
                     <Input
                       type="number"
                       min={0}

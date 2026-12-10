@@ -1,6 +1,7 @@
 "use server"
 
 import { createClient } from "@/lib/supabase/server"
+import { createClient as createServiceClient } from "@supabase/supabase-js"
 import { revalidatePath } from "next/cache"
 import { headers } from "next/headers"
 import { isRealOrgUuid, ROLE_GROUPS, verifyServerOrgRole } from "@/lib/security/rbac-guard"
@@ -124,11 +125,16 @@ export async function getOrgSettingsHydrationAction(orgId: string): Promise<{
 
     // Determine caller's role and whether they are permitted to see Super Admin rows
     let callerCanViewSuperAdmin = false
-    if (user && omRes.data) {
-      const callerMember = omRes.data.find((m) => m.user_id === user.id)
-      if (callerMember) {
+    if (user) {
+      const callerMember = (omRes.data ?? []).find((m) => m.user_id === user.id)
+      const callerInvite = (invRes.data ?? []).find(
+        (inv) => user.email && String(inv.email).toLowerCase() === user.email.toLowerCase()
+      )
+      if (callerMember || callerInvite) {
         callerCanViewSuperAdmin =
-          callerMember.role === "super_admin" || Boolean(callerMember.can_view_super_admin)
+          callerMember?.role === "super_admin" ||
+          Boolean(callerMember?.can_view_super_admin) ||
+          Boolean(callerInvite?.can_view_super_admin)
       }
     }
 
@@ -199,6 +205,42 @@ export async function getOrgSettingsHydrationAction(orgId: string): Promise<{
       })
 
     const combined = [...fromDirectMembers, ...fromInvites]
+
+    // Include the Area Super Admin / Main Super Admin when callerCanViewSuperAdmin is true
+    if (callerCanViewSuperAdmin) {
+      const { data: saRpc } = await supabase.rpc("get_org_super_admin_if_visible", {
+        p_org_id: orgId,
+      })
+
+      if (saRpc && typeof saRpc === "object" && "email" in saRpc) {
+        const saRow = saRpc as {
+          id: string
+          fullName: string
+          email: string
+          phone?: string
+          status?: string
+          createdAt?: string
+        }
+        if (!combined.some((m) => m.email.toLowerCase() === String(saRow.email).toLowerCase())) {
+          combined.unshift({
+            id: String(saRow.id),
+            orgId,
+            fullName: String(saRow.fullName),
+            email: String(saRow.email),
+            phone: String(saRow.phone ?? ""),
+            role: "super_admin",
+            staffCategoryId: null,
+            staffCategoryName: "Super Admin",
+            canViewSuperAdmin: true,
+            baseSalary: 0,
+            hourlyRate: 0,
+            isActive: saRow.status === "active",
+            status: saRow.status === "active" ? "active" : "suspended",
+            joinedAt: String(saRow.createdAt ?? new Date().toISOString()).split("T")[0],
+          })
+        }
+      }
+    }
 
     // Strict Server-Side Visibility Filter: omit `super_admin` members when caller isn't allowed to see them
     const visibleMembers = callerCanViewSuperAdmin
@@ -722,29 +764,21 @@ export async function toggleSuperAdminVisibilityAction(payload: {
 
   try {
     const supabase = await createClient()
-    await Promise.all([
-      supabase
-        .from("staff_invitations")
-        .update({
-          can_view_super_admin: payload.canViewSuperAdmin,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("org_id", payload.orgId)
-        .in("id", validIds)
-        .neq("role", "super_admin"),
-      supabase
-        .from("organization_members")
-        .update({
-          can_view_super_admin: payload.canViewSuperAdmin,
-        })
-        .eq("org_id", payload.orgId)
-        .in("id", validIds)
-        .neq("role", "super_admin"),
-    ])
+    const { error } = await supabase.rpc("set_member_super_admin_visibility", {
+      p_org_id: payload.orgId,
+      p_member_ids: validIds,
+      p_can_view: payload.canViewSuperAdmin,
+    })
+    if (error) {
+      return { success: false, error: error.message }
+    }
     revalidatePath("/settings")
     return { success: true }
-  } catch {
-    return { success: true, fallback: true }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to update visibility",
+    }
   }
 }
 

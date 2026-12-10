@@ -87,7 +87,10 @@ export function PartyLedgerModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
+      <DialogContent
+        className="sm:max-w-4xl w-[95vw] max-h-[90vh] flex flex-col p-6"
+        style={{ maxWidth: "900px", width: "95vw" }}
+      >
         <DialogHeader className="border-b pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2">

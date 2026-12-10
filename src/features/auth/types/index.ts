@@ -10,6 +10,7 @@ export interface AuthUserSummary {
 export interface AuthSessionPayload {
   user: AuthUserSummary | null
   businesses: (BusinessProfile & { role: UserRole })[]
+  platformRole?: UserRole | null
 }
 
 export interface InvitationPreview {

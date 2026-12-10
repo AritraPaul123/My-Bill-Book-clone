@@ -12,6 +12,7 @@ import {
   Globe,
   MapPin,
   Plus,
+  Send,
   Settings,
   ShieldAlert,
   ShieldCheck,
@@ -102,15 +103,19 @@ export function MainSuperAdminDashboard() {
   const [saName, setSaName] = React.useState("")
   const [saEmail, setSaEmail] = React.useState("")
   const [saPhone, setSaPhone] = React.useState("")
-  const [saPassword, setSaPassword] = React.useState("")
   const [saNotes, setSaNotes] = React.useState("")
   const [saAssignedAreas, setSaAssignedAreas] = React.useState<string[]>([])
+  const [saFormError, setSaFormError] = React.useState<string | null>(null)
+  const [saSaving, setSaSaving] = React.useState(false)
   const [createdSaCreds, setCreatedSaCreds] = React.useState<{
     accountCode: string
     fullName: string
     email: string
     phone: string
-    password: string
+    inviteUrl?: string
+    mailtoUrl?: string
+    smsUrl?: string
+    whatsappUrl?: string
   } | null>(null)
 
   // Payment Modal State
@@ -176,8 +181,8 @@ export function MainSuperAdminDashboard() {
     setSaName(sa?.fullName ?? "")
     setSaEmail(sa?.email ?? "")
     setSaPhone(sa?.phone ?? "")
-    setSaPassword("")
     setSaNotes(sa?.notes ?? "")
+    setSaFormError(null)
     setSaAssignedAreas(sa?.assignedAreaIds ?? (areas[0] ? [areas[0].id] : []))
     setSaModalOpen(true)
   }
@@ -190,22 +195,31 @@ export function MainSuperAdminDashboard() {
 
   const handleSaveSuperAdmin = async (e: React.FormEvent) => {
     e.preventDefault()
+    setSaFormError(null)
+    setSaSaving(true)
     const payload = {
       id: editingSaId,
       fullName: saName.trim(),
       email: saEmail.trim(),
       phone: saPhone.trim(),
-      loginPassword: saPassword.trim() || undefined,
       assignedAreaIds: saAssignedAreas,
       status: "active" as const,
       notes: saNotes.trim(),
     }
     const res = await saveSuperAdminAction(payload, activeRole)
+    setSaSaving(false)
     if (!res.success) {
-      toast.add({ title: res.error ?? "Failed to save Area Super Admin", type: "error" })
+      const msg = res.error ?? "Failed to save Area Super Admin"
+      setSaFormError(msg)
+      toast.add({ title: msg, type: "error" })
       return
     }
     const saved = saveSuperAdmin(payload, authUser?.fullName ?? "Main Super Admin")
+    void getPlatformHydrationAction().then((hyd) => {
+      if (hyd.success && hyd.mode === "live" && hyd.data) {
+        hydrateFromServer(hyd.data)
+      }
+    })
     toast.add({ title: editingSaId ? "Super Admin updated" : "Area Super Admin created", type: "success" })
     setSaModalOpen(false)
     if (!editingSaId) {
@@ -214,7 +228,10 @@ export function MainSuperAdminDashboard() {
         fullName: saved.fullName,
         email: saved.email,
         phone: saved.phone,
-        password: saPassword.trim() || "RJTech@2026",
+        inviteUrl: res.data?.inviteUrl,
+        mailtoUrl: res.data?.mailtoUrl,
+        smsUrl: res.data?.smsUrl,
+        whatsappUrl: res.data?.whatsappUrl,
       })
     }
   }
@@ -339,38 +356,70 @@ export function MainSuperAdminDashboard() {
     {
       id: "actions",
       header: "Actions",
-      cell: ({ row }) => (
-        <div className="flex items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => openSuperAdminModal(row.original)}
-            title="Edit Super Admin & Areas"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => handleToggleSaStatus(row.original)}
-            title={row.original.status === "active" ? "Suspend Account" : "Activate Account"}
-          >
-            {row.original.status === "active" ? (
-              <UserX className="w-3.5 h-3.5 text-amber-600" />
-            ) : (
-              <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+      cell: ({ row }) => {
+        const sa = row.original
+        const openSaInvite = () => {
+          const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"
+          const inviteUrl = sa.inviteToken ? `${origin}/invite/${sa.inviteToken}` : `${origin}/platform`
+          const cleanPhone = sa.phone.replace(/\D/g, "")
+          const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone
+          const subject = "Invitation to join RJ Tech as Area Super Admin"
+          const msg = `Hi ${sa.fullName}, you have been invited to join RJ Tech as an Area Super Admin. Open this link to create your password (or sign in if already registered): ${inviteUrl}`
+          setCreatedSaCreds({
+            accountCode: sa.accountCode,
+            fullName: sa.fullName,
+            email: sa.email,
+            phone: sa.phone,
+            inviteUrl,
+            mailtoUrl: `mailto:${encodeURIComponent(sa.email.trim().toLowerCase())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`,
+            smsUrl: `sms:${cleanPhone}?body=${encodeURIComponent(msg)}`,
+            whatsappUrl: `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`,
+          })
+        }
+        return (
+          <div className="flex items-center gap-1.5">
+            {sa.inviteToken && sa.status === "active" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-emerald-700 border-emerald-300 hover:bg-emerald-50 gap-1"
+                onClick={openSaInvite}
+                title="Send Invite via Email, WhatsApp, or SMS"
+              >
+                <Send className="w-3.5 h-3.5" /> Invite
+              </Button>
             )}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => handleDeleteSa(row.original)}
-            title="Delete Super Admin"
-          >
-            <Trash2 className="w-3.5 h-3.5 text-red-600" />
-          </Button>
-        </div>
-      ),
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openSuperAdminModal(sa)}
+              title="Edit Super Admin & Areas"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleToggleSaStatus(sa)}
+              title={sa.status === "active" ? "Suspend Account" : "Activate Account"}
+            >
+              {sa.status === "active" ? (
+                <UserX className="w-3.5 h-3.5 text-amber-600" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+              )}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleDeleteSa(sa)}
+              title="Delete Super Admin"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-red-600" />
+            </Button>
+          </div>
+        )
+      },
     },
   ]
 
@@ -1003,6 +1052,11 @@ export function MainSuperAdminDashboard() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSaveSuperAdmin} className="space-y-3">
+            {saFormError && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+                {saFormError}
+              </div>
+            )}
             <div>
               <label className="text-xs font-medium">Full Name *</label>
               <Input
@@ -1033,19 +1087,6 @@ export function MainSuperAdminDashboard() {
                 />
               </div>
             </div>
-            {!editingSaId && (
-              <div>
-                <label className="text-xs font-medium">Initial Login Password *</label>
-                <Input
-                  required
-                  type="password"
-                  minLength={6}
-                  placeholder="Set initial password (min 6 chars)"
-                  value={saPassword}
-                  onChange={(e) => setSaPassword(e.target.value)}
-                />
-              </div>
-            )}
             <div>
               <label className="text-xs font-medium block mb-1.5">
                 Assign Areas / Territories (Select 1 or more) *
@@ -1085,8 +1126,12 @@ export function MainSuperAdminDashboard() {
               <Button type="button" variant="outline" onClick={() => setSaModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={saAssignedAreas.length === 0}>
-                {editingSaId ? "Update Super Admin" : "Create Super Admin"}
+              <Button type="submit" disabled={saSaving || saAssignedAreas.length === 0}>
+                {saSaving
+                  ? "Saving..."
+                  : editingSaId
+                    ? "Update Super Admin"
+                    : "Create Super Admin"}
               </Button>
             </DialogFooter>
           </form>
@@ -1189,36 +1234,61 @@ export function MainSuperAdminDashboard() {
         </DialogContent>
       </Dialog>
 
-      {createdSaCreds && (
+            {createdSaCreds && (
         <Dialog open={Boolean(createdSaCreds)} onOpenChange={() => setCreatedSaCreds(null)}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Area Super Admin Credentials Ready</DialogTitle>
+              <DialogTitle>Send Area Super Admin Invite</DialogTitle>
               <DialogDescription>
-                Share the Unique Account ID and login credentials with{" "}
-                <strong>{createdSaCreds.fullName}</strong>.
+                Share the invite link with <strong>{createdSaCreds.fullName}</strong> ({createdSaCreds.accountCode}). If they are new, they will create their own password; if already registered, they will sign in.
               </DialogDescription>
             </DialogHeader>
             <div className="rounded-lg border bg-slate-50 p-3 text-xs space-y-1 font-mono">
               <div>Unique ID: <strong>{createdSaCreds.accountCode}</strong></div>
-              <div>Login ID: <strong>{createdSaCreds.email}</strong></div>
-              <div>Password: <strong>{createdSaCreds.password}</strong></div>
+              <div>Email: <strong>{createdSaCreds.email}</strong></div>
+              {createdSaCreds.inviteUrl && (
+                <div className="truncate">Invite: <strong>{createdSaCreds.inviteUrl}</strong></div>
+              )}
             </div>
             <div className="grid grid-cols-1 gap-2">
-              <a
-                href={`mailto:${encodeURIComponent(createdSaCreds.email)}?subject=${encodeURIComponent("Your RJ Tech Area Super Admin Account")}&body=${encodeURIComponent(`Hi ${createdSaCreds.fullName},\n\nYour RJ Tech Area Super Admin account has been created.\nUnique ID: ${createdSaCreds.accountCode}\nLogin Email: ${createdSaCreds.email}\nPassword: ${createdSaCreds.password}\n`)}`}
-                className="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-              >
-                Open Email App
-              </a>
-              <a
-                href={`https://wa.me/${createdSaCreds.phone.replace(/\D/g, "").length === 10 ? `91${createdSaCreds.phone.replace(/\D/g, "")}` : createdSaCreds.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${createdSaCreds.fullName}, your RJ Tech Area Super Admin account (${createdSaCreds.accountCode}) is ready. Login: ${createdSaCreds.email} | Password: ${createdSaCreds.password}`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-              >
-                Share via WhatsApp
-              </a>
+              {createdSaCreds.mailtoUrl && (
+                <a
+                  href={createdSaCreds.mailtoUrl}
+                  className="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                  Open Email App ({createdSaCreds.email})
+                </a>
+              )}
+              {createdSaCreds.whatsappUrl && (
+                <a
+                  href={createdSaCreds.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+                >
+                  Open WhatsApp ({createdSaCreds.phone})
+                </a>
+              )}
+              {createdSaCreds.smsUrl && (
+                <a
+                  href={createdSaCreds.smsUrl}
+                  className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                >
+                  Open SMS App ({createdSaCreds.phone})
+                </a>
+              )}
+              {createdSaCreds.inviteUrl && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    navigator.clipboard.writeText(createdSaCreds.inviteUrl!)
+                    toast.add({ title: "Invite link copied to clipboard", type: "success" })
+                  }}
+                >
+                  Copy Invite Link
+                </Button>
+              )}
             </div>
             <DialogFooter>
               <Button onClick={() => setCreatedSaCreds(null)}>Done</Button>

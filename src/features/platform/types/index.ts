@@ -30,6 +30,7 @@ export interface PlatformSuperAdmin {
   /** Supports 1 or MULTIPLE assigned Areas per Super Admin */
   assignedAreaIds: string[]
   status: "active" | "suspended"
+  inviteToken?: string
   lastLoginAt: string | null
   notes?: string
   createdAt: string

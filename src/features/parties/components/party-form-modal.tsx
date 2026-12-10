@@ -206,7 +206,10 @@ export function PartyFormModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        className="sm:max-w-3xl w-[95vw] max-h-[90vh] overflow-y-auto p-6"
+        style={{ maxWidth: "780px", width: "95vw" }}
+      >
         <DialogHeader>
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-md bg-primary/10 text-primary">

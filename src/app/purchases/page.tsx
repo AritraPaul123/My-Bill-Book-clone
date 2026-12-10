@@ -46,6 +46,7 @@ export default function PurchasesPage() {
 
   const [bills, setBills] = React.useState<PurchaseBill[]>([])
   const [loading, setLoading] = React.useState(true)
+  const [viewingBill, setViewingBill] = React.useState<PurchaseBill | null>(null)
   const [typeFilter, setTypeFilter] = React.useState("all")
   const [statusFilter, setStatusFilter] = React.useState("all")
   const [showCreateForm, setShowCreateForm] = React.useState(false)
@@ -273,6 +274,11 @@ export default function PurchasesPage() {
         ) : (
           <PurchasesTable
             data={activeBills}
+            onView={(bill) => setViewingBill(bill)}
+            onPrint={(bill) => {
+              setViewingBill(bill)
+              setTimeout(() => window.print(), 250)
+            }}
             onDelete={isAdmin ? handleDeleteBill : undefined}
           />
         )}
@@ -296,6 +302,82 @@ export default function PurchasesPage() {
           }
         }}
       />
+
+      {/* View / Print Purchase Bill Modal */}
+      {viewingBill && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-xl border bg-background p-6 shadow-2xl space-y-4 my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h2 className="text-lg font-bold">{viewingBill.billNo}</h2>
+                <p className="text-xs text-muted-foreground">
+                  {viewingBill.purchaseType.replace(/_/g, " ")} • {viewingBill.billDate}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => window.print()}>
+                  Print
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setViewingBill(null)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-sm rounded-lg border bg-muted/30 p-3">
+              <div>
+                <span className="text-xs text-muted-foreground block">Supplier</span>
+                <strong>{viewingBill.partyName || "Supplier"}</strong>
+              </div>
+              <div>
+                <span className="text-xs text-muted-foreground block">Status</span>
+                <strong className="capitalize">{viewingBill.status.replace(/_/g, " ")}</strong>
+              </div>
+              <div>
+                <span className="text-xs text-muted-foreground block">Total Amount</span>
+                <strong className="tabular-nums">{formatINR(viewingBill.totalAmount)}</strong>
+              </div>
+              <div>
+                <span className="text-xs text-muted-foreground block">Balance Due</span>
+                <strong className="tabular-nums text-amber-700">{formatINR(viewingBill.balanceDue)}</strong>
+              </div>
+            </div>
+
+            {viewingBill.items && viewingBill.items.length > 0 && (
+              <div className="rounded-lg border overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50 border-b">
+                    <tr>
+                      <th className="p-2 text-left">Item</th>
+                      <th className="p-2 text-right">Qty</th>
+                      <th className="p-2 text-right">Rate</th>
+                      <th className="p-2 text-right">Tax</th>
+                      <th className="p-2 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {viewingBill.items.map((it, i) => (
+                      <tr key={i}>
+                        <td className="p-2 font-medium">{it.itemName}</td>
+                        <td className="p-2 text-right">{it.quantity} {it.unit}</td>
+                        <td className="p-2 text-right">{formatINR(it.unitPrice)}</td>
+                        <td className="p-2 text-right">{formatINR((it.cgstAmount || 0) + (it.sgstAmount || 0) + (it.igstAmount || 0))}</td>
+                        <td className="p-2 text-right font-semibold">{formatINR(it.totalAmount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {viewingBill.notes && (
+              <div className="text-xs text-muted-foreground border-t pt-2">
+                <strong>Notes:</strong> {viewingBill.notes}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

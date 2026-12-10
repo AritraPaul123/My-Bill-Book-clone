@@ -38,8 +38,7 @@ export function LoginForm() {
       return
     }
     const target = nextPath && nextPath.startsWith("/") ? nextPath : "/"
-    router.push(target)
-    router.refresh()
+    window.location.assign(target)
   }
 
   return (

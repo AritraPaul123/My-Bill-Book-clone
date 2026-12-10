@@ -27,7 +27,11 @@ import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
 import { formatINR } from "@/lib/utils"
 import { useLayoutStore } from "@/components/layout/layout-store"
-import { onboardRetailerAction, toggleRetailerStatusAction } from "../actions"
+import {
+  getPlatformHydrationAction,
+  onboardRetailerAction,
+  toggleRetailerStatusAction,
+} from "../actions"
 import { usePlatformStore } from "../hooks/use-platform-store"
 import type { PlatformRetailer, SubscriptionPlanTier, UserActivityLog } from "../types"
 
@@ -46,15 +50,30 @@ export function AreaSuperAdminDashboard() {
     superAdmins,
     retailers,
     activityLogs,
+    hydrateFromServer,
     onboardRetailer,
     setRetailerStatus,
   } = usePlatformStore()
 
+  React.useEffect(() => {
+    void getPlatformHydrationAction().then((res) => {
+      if (res.success && res.mode === "live" && res.data) {
+        hydrateFromServer(res.data)
+      }
+    })
+  }, [hydrateFromServer])
+
   const [activeTab, setActiveTab] = React.useState<AreaTab>("growth")
 
-  // Resolve active Area Super Admin
+  // Resolve active Area Super Admin by signed-in email first, then activeSuperAdminId
   const activeSa =
-    superAdmins.find((s) => s.id === activeSuperAdminId) ?? superAdmins[0]
+    (authUser?.email
+      ? superAdmins.find(
+          (s) => s.email.toLowerCase().trim() === authUser.email.toLowerCase().trim()
+        )
+      : undefined) ??
+    superAdmins.find((s) => s.id === activeSuperAdminId) ??
+    superAdmins[0]
 
   const assignedAreaIds = React.useMemo(
     () => new Set(activeSa?.assignedAreaIds ?? []),
@@ -92,18 +111,22 @@ export function AreaSuperAdminDashboard() {
   const [ownerName, setOwnerName] = React.useState("")
   const [ownerEmail, setOwnerEmail] = React.useState("")
   const [ownerPhone, setOwnerPhone] = React.useState("")
-  const [initialPassword, setInitialPassword] = React.useState("")
   const [gstin, setGstin] = React.useState("")
   const [address, setAddress] = React.useState("")
   const [areaId, setAreaId] = React.useState(myAreas[0]?.id ?? "")
   const [plan, setPlan] = React.useState<SubscriptionPlanTier>("growth")
+  const [onboardError, setOnboardError] = React.useState<string | null>(null)
+  const [onboardSaving, setOnboardSaving] = React.useState(false)
   const [onboardedCreds, setOnboardedCreds] = React.useState<{
     accountCode: string
     shopName: string
     ownerName: string
     ownerEmail: string
     ownerPhone: string
-    password: string
+    inviteUrl?: string
+    mailtoUrl?: string
+    smsUrl?: string
+    whatsappUrl?: string
   } | null>(null)
 
   React.useEffect(() => {
@@ -118,6 +141,8 @@ export function AreaSuperAdminDashboard() {
 
   const handleOnboardRetailer = async (e: React.FormEvent) => {
     e.preventDefault()
+    setOnboardError(null)
+    setOnboardSaving(true)
     const feeMap: Record<SubscriptionPlanTier, number> = {
       trial: 0,
       starter: 499,
@@ -129,7 +154,6 @@ export function AreaSuperAdminDashboard() {
       ownerName: ownerName.trim(),
       ownerEmail: ownerEmail.trim(),
       ownerPhone: ownerPhone.trim(),
-      initialPassword: initialPassword.trim() || undefined,
       gstin: gstin.trim(),
       address: address.trim(),
       areaId: areaId || myAreas[0]?.id || "",
@@ -138,10 +162,19 @@ export function AreaSuperAdminDashboard() {
     }
 
     const res = await onboardRetailerAction(payload, activeRole)
+    setOnboardSaving(false)
     if (!res.success) {
-      toast.add({ title: res.error ?? "Failed to onboard Retailer", type: "error" })
+      const msg = res.error ?? "Failed to onboard Retailer"
+      setOnboardError(msg)
+      toast.add({ title: msg, type: "error" })
       return
     }
+
+    void getPlatformHydrationAction().then((hyd) => {
+      if (hyd.success && hyd.mode === "live" && hyd.data) {
+        hydrateFromServer(hyd.data)
+      }
+    })
 
     const created = onboardRetailer(
       payload,
@@ -165,20 +198,22 @@ export function AreaSuperAdminDashboard() {
       subscriptionPlan: created.subscriptionPlan,
     })
 
-    toast.add({ title: `Onboarded "${created.shopName}" (${created.accountCode})`, type: "success" })
+    toast.add({ title: `Onboarded "${created.shopName}" (${res.data?.accountCode ?? created.accountCode})`, type: "success" })
     setOnboardedCreds({
-      accountCode: created.accountCode,
+      accountCode: res.data?.accountCode ?? created.accountCode,
       shopName: created.shopName,
       ownerName: created.ownerName,
       ownerEmail: created.ownerEmail,
       ownerPhone: created.ownerPhone,
-      password: initialPassword.trim() || "Retailer@2026",
+      inviteUrl: res.data?.inviteUrl,
+      mailtoUrl: res.data?.mailtoUrl,
+      smsUrl: res.data?.smsUrl,
+      whatsappUrl: res.data?.whatsappUrl,
     })
     setShopName("")
     setOwnerName("")
     setOwnerEmail("")
     setOwnerPhone("")
-    setInitialPassword("")
     setGstin("")
     setAddress("")
     setOnboardOpen(false)
@@ -482,6 +517,11 @@ export function AreaSuperAdminDashboard() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleOnboardRetailer} className="space-y-3">
+            {onboardError && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+                {onboardError}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-medium">Shop / Business Name *</label>
@@ -552,26 +592,13 @@ export function AreaSuperAdminDashboard() {
                 </select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium">Initial Login Password *</label>
-                <Input
-                  required
-                  type="password"
-                  minLength={6}
-                  placeholder="Min 6 characters"
-                  value={initialPassword}
-                  onChange={(e) => setInitialPassword(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium">GSTIN (Optional)</label>
-                <Input
-                  placeholder="19AABCU9603R1ZX"
-                  value={gstin}
-                  onChange={(e) => setGstin(e.target.value)}
-                />
-              </div>
+            <div>
+              <label className="text-xs font-medium">GSTIN (Optional)</label>
+              <Input
+                placeholder="19AABCU9603R1ZX"
+                value={gstin}
+                onChange={(e) => setGstin(e.target.value)}
+              />
             </div>
             <div>
               <label className="text-xs font-medium">Shop Address *</label>
@@ -586,7 +613,9 @@ export function AreaSuperAdminDashboard() {
               <Button type="button" variant="outline" onClick={() => setOnboardOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">Register Retailer</Button>
+              <Button type="submit" disabled={onboardSaving}>
+                {onboardSaving ? "Registering..." : "Register Retailer"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -596,31 +625,57 @@ export function AreaSuperAdminDashboard() {
         <Dialog open={Boolean(onboardedCreds)} onOpenChange={() => setOnboardedCreds(null)}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Retailer Account Created ({onboardedCreds.accountCode})</DialogTitle>
+              <DialogTitle>Send Retailer Invite ({onboardedCreds.accountCode})</DialogTitle>
               <DialogDescription>
-                Share the Shop Owner login credentials with <strong>{onboardedCreds.ownerName}</strong> ({onboardedCreds.shopName}).
+                Share the invite link with <strong>{onboardedCreds.ownerName}</strong> ({onboardedCreds.shopName}). They will set their own password (or sign in if already registered).
               </DialogDescription>
             </DialogHeader>
             <div className="rounded-lg border bg-slate-50 p-3 text-xs space-y-1 font-mono">
               <div>Retailer ID: <strong>{onboardedCreds.accountCode}</strong></div>
-              <div>Login Email: <strong>{onboardedCreds.ownerEmail}</strong></div>
-              <div>Password: <strong>{onboardedCreds.password}</strong></div>
+              <div>Owner Email: <strong>{onboardedCreds.ownerEmail}</strong></div>
+              {onboardedCreds.inviteUrl && (
+                <div className="truncate">Invite: <strong>{onboardedCreds.inviteUrl}</strong></div>
+              )}
             </div>
             <div className="grid grid-cols-1 gap-2">
-              <a
-                href={`mailto:${encodeURIComponent(onboardedCreds.ownerEmail)}?subject=${encodeURIComponent(`Welcome to RJ Tech — ${onboardedCreds.shopName}`)}&body=${encodeURIComponent(`Hi ${onboardedCreds.ownerName},\n\nYour Retailer Admin account on RJ Tech is active!\nRetailer ID: ${onboardedCreds.accountCode}\nLogin Email: ${onboardedCreds.ownerEmail}\nPassword: ${onboardedCreds.password}\n`)}`}
-                className="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-              >
-                Open Email App
-              </a>
-              <a
-                href={`https://wa.me/${onboardedCreds.ownerPhone.replace(/\D/g, "").length === 10 ? `91${onboardedCreds.ownerPhone.replace(/\D/g, "")}` : onboardedCreds.ownerPhone.replace(/\D/g, "")}?text=${encodeURIComponent(`Welcome to RJ Tech! Shop: ${onboardedCreds.shopName} (${onboardedCreds.accountCode}). Login: ${onboardedCreds.ownerEmail} | Password: ${onboardedCreds.password}`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-              >
-                Share via WhatsApp
-              </a>
+              {onboardedCreds.mailtoUrl && (
+                <a
+                  href={onboardedCreds.mailtoUrl}
+                  className="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                  Open Email App ({onboardedCreds.ownerEmail})
+                </a>
+              )}
+              {onboardedCreds.whatsappUrl && (
+                <a
+                  href={onboardedCreds.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+                >
+                  Open WhatsApp ({onboardedCreds.ownerPhone})
+                </a>
+              )}
+              {onboardedCreds.smsUrl && (
+                <a
+                  href={onboardedCreds.smsUrl}
+                  className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                >
+                  Open SMS App ({onboardedCreds.ownerPhone})
+                </a>
+              )}
+              {onboardedCreds.inviteUrl && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    navigator.clipboard.writeText(onboardedCreds.inviteUrl!)
+                    toast.add({ title: "Invite link copied to clipboard", type: "success" })
+                  }}
+                >
+                  Copy Invite Link
+                </Button>
+              )}
             </div>
             <DialogFooter>
               <Button onClick={() => setOnboardedCreds(null)}>Done</Button>

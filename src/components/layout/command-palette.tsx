@@ -35,6 +35,8 @@ export function CommandPalette() {
     router.push(path)
   }
 
+  if (!isCommandPaletteOpen) return null
+
   return (
     <CommandDialog
       open={isCommandPaletteOpen}

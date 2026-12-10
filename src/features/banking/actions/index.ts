@@ -136,6 +136,60 @@ export async function getOrgOperationsAction(orgId: string): Promise<{
   }
 }
 
+export async function createBankAccountAction(payload: {
+  orgId: string
+  callerRole: UserRole
+  accountName: string
+  accountType: "cash" | "bank"
+  bankName?: string
+  accountNumber?: string
+  ifscCode?: string
+  openingBalance: number
+}): Promise<{ success: boolean; accountId?: string; error?: string }> {
+  const authCheck = await verifyServerOrgRole(payload.orgId, ROLE_GROUPS.TREASURY, {
+    demoRole: payload.callerRole,
+    actionLabel: "add a Cash or Bank account",
+  })
+  if (!authCheck.allowed) {
+    return { success: false, error: authCheck.error }
+  }
+
+  if (!Number.isFinite(payload.openingBalance) || payload.openingBalance < 0) {
+    return { success: false, error: "Opening balance must be 0 or greater." }
+  }
+
+  if (!isRealOrgUuid(payload.orgId)) {
+    return { success: false, error: "Invalid organization ID." }
+  }
+
+  try {
+    const supabase = await createClient()
+    const { data, error } = await supabase
+      .from("bank_accounts")
+      .insert({
+        org_id: payload.orgId,
+        account_name: payload.accountName.trim(),
+        account_type: payload.accountType,
+        bank_name: payload.bankName?.trim() || null,
+        account_number: payload.accountNumber?.trim() || null,
+        ifsc_code: payload.ifscCode?.trim().toUpperCase() || null,
+        opening_balance: payload.openingBalance,
+        current_balance: payload.openingBalance,
+      })
+      .select("id")
+      .single()
+
+    if (error) return { success: false, error: error.message }
+    revalidatePath("/cash-bank")
+    return { success: true, accountId: data?.id ? String(data.id) : undefined }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to save Cash/Bank account",
+    }
+  }
+}
+
 export async function createContraTransferAction(payload: {
   orgId: string
   fromAccountId: string
@@ -191,6 +245,65 @@ export async function createContraTransferAction(payload: {
       success: true,
       referenceNo: payload.referenceNo || `CNT-${Date.now().toString().slice(-6)}`,
       fallback: true,
+    }
+  }
+}
+
+export async function createChequeAction(payload: {
+  orgId: string
+  callerRole: UserRole
+  chequeNo: string
+  direction: "received" | "issued"
+  partyName: string
+  bankAccountId?: string
+  bankName: string
+  amount: number
+  chequeDate: string
+}): Promise<{ success: boolean; chequeId?: string; error?: string }> {
+  const authCheck = await verifyServerOrgRole(payload.orgId, ROLE_GROUPS.TREASURY, {
+    demoRole: payload.callerRole,
+    actionLabel: "record a cheque",
+  })
+  if (!authCheck.allowed) {
+    return { success: false, error: authCheck.error }
+  }
+
+  if (!Number.isFinite(payload.amount) || payload.amount <= 0) {
+    return { success: false, error: "Cheque amount must be greater than 0." }
+  }
+
+  if (!isRealOrgUuid(payload.orgId)) {
+    return { success: false, error: "Invalid organization ID." }
+  }
+
+  try {
+    const supabase = await createClient()
+    const { data, error } = await supabase
+      .from("cheques")
+      .insert({
+        org_id: payload.orgId,
+        cheque_no: payload.chequeNo.trim(),
+        direction: payload.direction,
+        party_name: payload.partyName.trim(),
+        bank_account_id:
+          payload.bankAccountId && isRealOrgUuid(payload.bankAccountId)
+            ? payload.bankAccountId
+            : null,
+        drawer_bank: payload.bankName.trim(),
+        amount: payload.amount,
+        cheque_date: payload.chequeDate,
+        status: "pending",
+      })
+      .select("id")
+      .single()
+
+    if (error) return { success: false, error: error.message }
+    revalidatePath("/cash-bank")
+    return { success: true, chequeId: data?.id ? String(data.id) : undefined }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to save cheque",
     }
   }
 }

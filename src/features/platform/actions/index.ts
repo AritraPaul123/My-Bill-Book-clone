@@ -118,6 +118,7 @@ export async function getPlatformHydrationAction(): Promise<
       loginId: String(s.email),
       assignedAreaIds: areaMapBySa.get(String(s.id)) ?? [],
       status: (s.status as "active" | "suspended") ?? "active",
+      inviteToken: s.invite_token ? String(s.invite_token) : undefined,
       lastLoginAt: s.last_login_at ? String(s.last_login_at) : null,
       notes: s.notes ? String(s.notes) : "",
       createdAt: String(s.created_at),
@@ -287,7 +288,16 @@ export async function savePlatformAreaAction(
 export async function saveSuperAdminAction(
   values: SuperAdminFormValues,
   demoRole: UserRole = "main_super_admin"
-): Promise<ActionResult> {
+): Promise<
+  ActionResult<{
+    id: string
+    inviteToken?: string
+    inviteUrl?: string
+    mailtoUrl?: string
+    smsUrl?: string
+    whatsappUrl?: string
+  }>
+> {
   const parsed = SuperAdminFormSchema.safeParse(values)
   if (!parsed.success) {
     return { success: false, mode: "demo", error: parsed.error.issues[0]?.message ?? "Invalid Super Admin" }
@@ -306,6 +316,7 @@ export async function saveSuperAdminAction(
   }
 
   let saId = parsed.data.id
+  let inviteToken: string | undefined
   if (saId && isRealOrgUuid(saId)) {
     const { error } = await supabase
       .from("platform_admins")
@@ -324,17 +335,18 @@ export async function saveSuperAdminAction(
       .insert({
         account_code: `RJT-SA-${String(Date.now()).slice(-4)}`,
         full_name: parsed.data.fullName,
-        email: parsed.data.email,
-        phone: parsed.data.phone,
+        email: parsed.data.email.trim().toLowerCase(),
+        phone: parsed.data.phone.trim(),
         platform_role: "super_admin",
         status: parsed.data.status,
         notes: parsed.data.notes,
         created_by: user.id,
       })
-      .select("id")
+      .select("id, invite_token")
       .single()
     if (error || !inserted) return { success: false, mode: "live", error: error?.message ?? "Failed to create Super Admin" }
     saId = String(inserted.id)
+    inviteToken = inserted.invite_token ? String(inserted.invite_token) : undefined
   }
 
   // Sync multi-area assignments
@@ -346,7 +358,28 @@ export async function saveSuperAdminAction(
     await supabase.from("super_admin_areas").insert(areaLinks)
   }
 
-  return { success: true, mode: "live" }
+  if (inviteToken) {
+    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+    const inviteUrl = `${baseUrl}/invite/${inviteToken}`
+    const cleanPhone = parsed.data.phone.replace(/\D/g, "")
+    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone
+    const subject = "Invitation to join RJ Tech as Area Super Admin"
+    const msg = `Hi ${parsed.data.fullName}, you have been invited to join RJ Tech as an Area Super Admin. Open this link to create your password (or sign in if already registered): ${inviteUrl}`
+    return {
+      success: true,
+      mode: "live",
+      data: {
+        id: saId,
+        inviteToken,
+        inviteUrl,
+        mailtoUrl: `mailto:${encodeURIComponent(parsed.data.email.trim().toLowerCase())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`,
+        smsUrl: `sms:${cleanPhone}?body=${encodeURIComponent(msg)}`,
+        whatsappUrl: `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`,
+      },
+    }
+  }
+
+  return { success: true, mode: "live", data: { id: saId } }
 }
 
 export async function toggleSuperAdminStatusAction(
@@ -403,7 +436,17 @@ export async function deleteSuperAdminAction(
 export async function onboardRetailerAction(
   values: OnboardRetailerFormValues,
   demoRole: UserRole = "super_admin"
-): Promise<ActionResult> {
+): Promise<
+  ActionResult<{
+    orgId?: string
+    accountCode?: string
+    inviteToken?: string
+    inviteUrl?: string
+    mailtoUrl?: string
+    smsUrl?: string
+    whatsappUrl?: string
+  }>
+> {
   const parsed = OnboardRetailerFormSchema.safeParse(values)
   if (!parsed.success) {
     return { success: false, mode: "demo", error: parsed.error.issues[0]?.message ?? "Invalid retailer data" }
@@ -421,7 +464,7 @@ export async function onboardRetailerAction(
     return { success: false, mode: "live", error: "Access Denied: Active Platform/Area Super Admin required." }
   }
 
-  const { error } = await supabase.rpc("onboard_retailer_account", {
+  const { data: rpcData, error } = await supabase.rpc("onboard_retailer_account", {
     payload: {
       shop_name: parsed.data.shopName,
       owner_name: parsed.data.ownerName,
@@ -436,7 +479,37 @@ export async function onboardRetailerAction(
   })
 
   if (error) return { success: false, mode: "live", error: error.message }
-  return { success: true, mode: "live" }
+
+  const rpcObj = (rpcData && typeof rpcData === "object" ? rpcData : {}) as {
+    org_id?: string
+    account_code?: string
+    invite_token?: string
+  }
+  const inviteToken = rpcObj.invite_token
+  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+  const inviteUrl = inviteToken ? `${baseUrl}/invite/${inviteToken}` : undefined
+  const cleanPhone = parsed.data.ownerPhone.replace(/\D/g, "")
+  const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone
+  const subject = `Welcome to RJ Tech — ${parsed.data.shopName}`
+  const msg = inviteUrl
+    ? `Hi ${parsed.data.ownerName}, your Retailer Admin account for ${parsed.data.shopName} on RJ Tech is ready! Open this link to create your password (or sign in if already registered): ${inviteUrl}`
+    : ""
+
+  return {
+    success: true,
+    mode: "live",
+    data: {
+      orgId: rpcObj.org_id,
+      accountCode: rpcObj.account_code,
+      inviteToken,
+      inviteUrl,
+      mailtoUrl: inviteUrl
+        ? `mailto:${encodeURIComponent(parsed.data.ownerEmail.trim().toLowerCase())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`
+        : undefined,
+      smsUrl: inviteUrl ? `sms:${cleanPhone}?body=${encodeURIComponent(msg)}` : undefined,
+      whatsappUrl: inviteUrl ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}` : undefined,
+    },
+  }
 }
 
 export async function toggleRetailerStatusAction(
@@ -545,6 +618,36 @@ export async function savePlatformGlobalSettingsAction(
 
   if (error) return { success: false, mode: "live", error: error.message }
   return { success: true, mode: "live" }
+}
+
+export async function getOrgBranchesAction(
+  orgId: string
+): Promise<RetailerBranch[]> {
+  if (!isRealOrgUuid(orgId)) return []
+  try {
+    const supabase = await createClient()
+    const { data, error } = await supabase
+      .from("retailer_branches")
+      .select("*")
+      .eq("org_id", orgId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+    if (error || !data) return []
+    return data.map((b) => ({
+      id: String(b.id),
+      orgId: String(b.org_id),
+      branchCode: String(b.branch_code),
+      name: String(b.name),
+      address: String(b.address ?? ""),
+      phone: String(b.phone ?? ""),
+      managerName: String(b.manager_name ?? ""),
+      isMainBranch: Boolean(b.is_main_branch),
+      isActive: Boolean(b.is_active),
+      createdAt: String(b.created_at),
+    }))
+  } catch {
+    return []
+  }
 }
 
 export async function saveRetailerBranchAction(

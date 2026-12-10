@@ -71,13 +71,26 @@ export async function getAuthSessionAction(): Promise<AuthSessionPayload> {
       user.email?.split("@")[0] ||
       "User"
 
-    const { data: memberships } = await supabase
-      .from("organization_members")
-      .select(
-        "role, organization:organizations(id, name, gstin, storefront_slug, storefront_enabled)"
-      )
-      .eq("user_id", user.id)
-      .eq("is_active", true)
+    const [{ data: memberships }, { data: platformAdmin }] = await Promise.all([
+      supabase
+        .from("organization_members")
+        .select(
+          "role, organization:organizations(id, name, gstin, storefront_slug, storefront_enabled)"
+        )
+        .eq("user_id", user.id)
+        .eq("is_active", true),
+      supabase
+        .from("platform_admins")
+        .select("platform_role, status")
+        .eq("user_id", user.id)
+        .is("deleted_at", null)
+        .maybeSingle(),
+    ])
+
+    const platformRole: UserRole | null =
+      platformAdmin && platformAdmin.status === "active"
+        ? (platformAdmin.platform_role as UserRole)
+        : null
 
     interface MembershipOrgRow {
       role: UserRole
@@ -124,6 +137,7 @@ export async function getAuthSessionAction(): Promise<AuthSessionPayload> {
         avatarInitials: getInitials(fullName, user.email ?? ""),
       },
       businesses,
+      platformRole,
     }
   } catch {
     return { user: null, businesses: [] }
@@ -225,7 +239,7 @@ export async function signUpAction(
 
     let createdOrgId: string | undefined
     if (!options?.skipOrgBootstrap && parsed.data.businessName) {
-      const { data: orgData } = await supabase.rpc("bootstrap_organization", {
+      const { data: orgData, error: orgRpcError } = await supabase.rpc("bootstrap_organization", {
         p_name: parsed.data.businessName,
         p_gstin: parsed.data.gstin || null,
         p_phone: parsed.data.phone || null,
@@ -233,8 +247,13 @@ export async function signUpAction(
         p_address: null,
         p_storefront_slug: null,
       })
-      if (orgData && typeof orgData === "object" && "id" in orgData) {
+      if (!orgRpcError && orgData && typeof orgData === "object" && "id" in orgData) {
         createdOrgId = String((orgData as { id: string }).id)
+      } else if (orgRpcError) {
+        return {
+          success: false,
+          error: `Account created, but failed to create business: ${orgRpcError.message}`,
+        }
       }
     }
 

@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useForm, useFieldArray, Controller, type Resolver } from "react-hook-form"
+import { useForm, useFieldArray, useWatch, Controller, type Resolver } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Plus, Trash2, AlertTriangle, FileText, Package, Layers } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { formatINR } from "@/lib/utils"
 import { getItemsForRoleAction } from "@/features/items/actions"
+import { getPartiesAction } from "@/features/parties/actions"
 import { PurchaseBillFormSchema, type PurchaseBillFormValues } from "../schemas"
 import type { PurchaseType, PaymentMode } from "../types"
 
@@ -30,11 +31,7 @@ interface SupplierOption {
   stateCode?: string
 }
 
-const DEMO_SUPPLIERS: SupplierOption[] = [
-  { id: "sup-001", name: "Suresh Mobile Accessories", gstin: "27AABCS9876G1Z2", stateCode: "27" },
-  { id: "sup-002", name: "Sharma Electronics Wholesale", stateCode: "27" },
-  { id: "sup-003", name: "Delhi Wholesale Electronics", gstin: "07AABCD1234E1Z3", stateCode: "07" },
-]
+const DEMO_SUPPLIERS: SupplierOption[] = []
 
 interface PurchaseCatalogOption {
   id: string
@@ -125,14 +122,27 @@ export function PurchaseBillForm({
   const [isInterstate, setIsInterstate] = React.useState(false)
   const [submitting, setSubmitting] = React.useState(false)
   const [submitError, setSubmitError] = React.useState<string | null>(null)
-  const [catalog, setCatalog] = React.useState<PurchaseCatalogOption[]>(DEMO_PURCHASE_ITEMS)
+  const [supplierOptions, setSupplierOptions] = React.useState<SupplierOption[]>([])
+  const [catalog, setCatalog] = React.useState<PurchaseCatalogOption[]>([])
 
   React.useEffect(() => {
     let active = true
     if (!UUID_REGEX.test(orgId)) {
-      setCatalog(DEMO_PURCHASE_ITEMS)
       return
     }
+    getPartiesAction(orgId).then((res) => {
+      if (!active || !res.data) return
+      const suppliers = res.data.filter((pt) => pt.type === "supplier" || pt.type === "both")
+      const list = suppliers.length > 0 ? suppliers : res.data
+      setSupplierOptions(
+        list.map((pt) => ({
+          id: pt.id,
+          name: pt.name,
+          gstin: pt.gstin ?? undefined,
+          stateCode: pt.gstin ? pt.gstin.slice(0, 2) : "27",
+        }))
+      )
+    })
     getItemsForRoleAction(orgId).then((res) => {
       if (!active || res.error) return
       setCatalog(
@@ -178,9 +188,9 @@ export function PurchaseBillForm({
   })
 
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" })
-  const watchedItems = form.watch("items")
+  const watchedItems = useWatch({ control: form.control, name: "items" }) ?? []
 
-  const totals = React.useMemo(() => {
+  const totals = (() => {
     let subtotal = 0,
       taxable = 0,
       cgst = 0,
@@ -212,7 +222,7 @@ export function PurchaseBillForm({
       grandTotal: taxable + cgst + sgst + igst,
       totalBaseUnitsAdded,
     }
-  }, [watchedItems, isInterstate])
+  })()
 
   const handleCatalogPick = (idx: number, itemId: string) => {
     const picked = catalog.find((c) => c.id === itemId)
@@ -346,7 +356,7 @@ export function PurchaseBillForm({
                 value={field.value ?? ""}
                 onChange={(e) => {
                   field.onChange(e.target.value)
-                  const sup = DEMO_SUPPLIERS.find((s) => s.id === e.target.value)
+                  const sup = supplierOptions.find((s) => s.id === e.target.value)
                   if (sup?.stateCode) {
                     const interstate = sup.stateCode !== "27"
                     setIsInterstate(interstate)
@@ -356,7 +366,7 @@ export function PurchaseBillForm({
                 className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
               >
                 <option value="">— Select Supplier —</option>
-                {DEMO_SUPPLIERS.map((s) => (
+                {supplierOptions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>

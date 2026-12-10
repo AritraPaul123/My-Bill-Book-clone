@@ -1669,8 +1669,9 @@ export function SettingsDashboard() {
                 isActive: isActiveFlag,
               })
               if (!res.success) {
-                notify("err", res.error ?? "Failed to update staff member.")
-                return
+                const msg = res.error ?? "Failed to update staff member."
+                notify("err", msg)
+                throw new Error(msg)
               }
               updateMembersState((prev) =>
                 prev.map((m) =>
@@ -1897,6 +1898,7 @@ function StaffMemberModal({
   const canViewSaValue = Boolean(form.watch("canViewSuperAdmin"))
   const isActiveValue = form.watch("isActive") ?? true
 
+  const [modalError, setModalError] = React.useState<string | null>(null)
   const [selectedCategoryId, setSelectedCategoryId] = React.useState<string>(
     initialMember?.staffCategoryId ?? ""
   )
@@ -1978,11 +1980,29 @@ function StaffMemberModal({
         </div>
 
         <form
-          onSubmit={form.handleSubmit((vals) => onSubmitMember(vals, customPerms))}
+          onSubmit={form.handleSubmit(
+            async (vals) => {
+              setModalError(null)
+              try {
+                await onSubmitMember(vals, customPerms)
+              } catch (err) {
+                setModalError(err instanceof Error ? err.message : "Failed to save staff.")
+              }
+            },
+            (errs) => {
+              const firstErr = Object.values(errs)[0]?.message
+              setModalError(typeof firstErr === "string" ? firstErr : "Please check all required fields.")
+            }
+          )}
           className="space-y-3.5"
           data-org={orgId}
           data-role={callerRole}
         >
+          {modalError && (
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+              {modalError}
+            </div>
+          )}
           <div className="space-y-1">
             <label className="text-xs font-medium">Full Name *</label>
             <Input placeholder="e.g. Amit Verma" {...form.register("fullName")} />

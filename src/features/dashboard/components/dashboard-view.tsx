@@ -30,6 +30,8 @@ import {
   getDashboardSummaryAction,
   getSalesOverviewSeriesAction,
   getLatestTransactionsAction,
+  getVisibleSuperAdminAction,
+  type VisibleSuperAdminInfo,
 } from "../actions"
 import { SalesOverviewChart } from "./sales-overview-chart"
 import type {
@@ -69,6 +71,8 @@ export function DashboardView() {
   const [chartData, setChartData] = React.useState<SalesChartPoint[]>([])
   const [chartLoading, setChartLoading] = React.useState(true)
   const [transactions, setTransactions] = React.useState<LatestTransaction[]>([])
+  const [visibleSuperAdmin, setVisibleSuperAdmin] =
+    React.useState<VisibleSuperAdminInfo | null>(null)
 
   // Live Cash + Bank & Pending Cheques from connected operations store
   const liveCashBalance = accounts
@@ -87,10 +91,12 @@ export function DashboardView() {
     Promise.all([
       getDashboardSummaryAction(activeBusiness.id, activeRole),
       getLatestTransactionsAction(activeBusiness.id, 10),
-    ]).then(([sum, txns]) => {
+      getVisibleSuperAdminAction(activeBusiness.id),
+    ]).then(([sum, txns, saInfo]) => {
       if (!active) return
       setSummary(sum)
       setTransactions(txns)
+      setVisibleSuperAdmin(saInfo)
     })
     return () => {
       active = false
@@ -177,6 +183,16 @@ export function DashboardView() {
           <p className="text-sm text-muted-foreground mt-0.5">
             {activeBusiness.name} {activeBusiness.gstin ? `• GSTIN: ${activeBusiness.gstin}` : ""}
           </p>
+          {visibleSuperAdmin && (
+            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs text-indigo-800">
+              <span className="font-semibold">Super Admin:</span>
+              <span>{visibleSuperAdmin.fullName}</span>
+              <span className="text-indigo-600/80">({visibleSuperAdmin.email})</span>
+              {visibleSuperAdmin.phone && (
+                <span className="text-indigo-600/80">• {visibleSuperAdmin.phone}</span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Quick Action Buttons */}

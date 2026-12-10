@@ -69,7 +69,8 @@ interface LayoutState {
   isAuthHydrated: boolean
   setAuthSession: (
     user: AuthUserSummary | null,
-    businesses: (BusinessProfile & { role: UserRole })[]
+    businesses: (BusinessProfile & { role: UserRole })[],
+    platformRole?: UserRole | null
   ) => void
   activeRole: UserRole
   setActiveRole: (role: UserRole) => void
@@ -123,9 +124,19 @@ export const useLayoutStore = create<LayoutState>((set) => ({
 
   authUser: null,
   isAuthHydrated: false,
-  setAuthSession: (user, fetchedBusinesses) =>
+  setAuthSession: (user, fetchedBusinesses, platformRole) =>
     set((state) => {
-      if (user && fetchedBusinesses.length > 0) {
+      if (!user) {
+        return {
+          authUser: null,
+          isAuthHydrated: true,
+          businesses: [],
+          activeBusiness: EMPTY_BUSINESS,
+          activeRole: "admin",
+          activeBranchId: "all",
+        }
+      }
+      if (fetchedBusinesses.length > 0) {
         const currentStillExists = fetchedBusinesses.find(
           (b) => b.id === state.activeBusiness.id
         )
@@ -135,12 +146,16 @@ export const useLayoutStore = create<LayoutState>((set) => ({
           isAuthHydrated: true,
           businesses: fetchedBusinesses,
           activeBusiness: nextActive,
-          activeRole: nextActive.role ?? state.activeRole,
+          activeRole: platformRole ?? nextActive.role ?? state.activeRole,
         }
       }
       return {
         authUser: user,
         isAuthHydrated: true,
+        businesses: [],
+        activeBusiness: EMPTY_BUSINESS,
+        activeRole: platformRole ?? "admin",
+        activeBranchId: "all",
       }
     }),
 

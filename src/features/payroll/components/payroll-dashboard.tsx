@@ -35,6 +35,7 @@ import { DataTable } from "@/components/ui/data-table"
 import { formatINR } from "@/lib/utils"
 import { useLayoutStore, type UserRole } from "@/components/layout/layout-store"
 import {
+  getOrgSettingsHydrationAction,
   inviteStaffMemberAction,
   updateStaffMemberAction,
 } from "@/features/settings/actions"
@@ -78,10 +79,10 @@ import {
 } from "./disburse-salary-modal"
 
 const INITIAL_OFFICE: OfficeGeofence = {
-  officeLat: 19.0760,
-  officeLng: 72.8777,
+  officeLat: 0,
+  officeLng: 0,
   radiusMeters: 100,
-  officeLabel: "Mumbai Main Branch (BKC / MG Road)",
+  officeLabel: "Main Office (Configure in Settings)",
 }
 
 const DEMO_STAFF: StaffMember[] = []
@@ -336,6 +337,42 @@ export function PayrollDashboard() {
       }
     } catch {
       // ignore corrupted storage
+    }
+
+    // Hydrate live staff from Supabase (`staff_invitations` + `organization_members`)
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(activeBusiness.id)) {
+      void getOrgSettingsHydrationAction(activeBusiness.id).then((res) => {
+        if (!res.isLiveDb) return
+        if (res.settings) {
+          setOffice({
+            officeLat: res.settings.officeLat ?? 0,
+            officeLng: res.settings.officeLng ?? 0,
+            radiusMeters: res.settings.geofenceRadiusMeters ?? 100,
+            officeLabel: res.settings.address || res.settings.name || activeBusiness.name,
+          })
+        }
+        if (!res.invitations) return
+        const mapped: StaffMember[] = res.invitations.map((m) => ({
+          id: m.id,
+          orgId: m.orgId,
+          name: m.fullName,
+          email: m.email,
+          role: m.role,
+          phone: m.phone || "",
+          designation: m.staffCategoryName || m.role.replace(/_/g, " "),
+          payBasis: m.hourlyRate > 0 ? "hourly" : "monthly",
+          baseSalary: m.baseSalary,
+          hourlyRate: m.hourlyRate,
+          isActive: m.isActive,
+          inviteToken: m.inviteToken,
+        }))
+        setStaffList(mapped)
+        if (mapped.length > 0) {
+          setSelectedStaffId((prev) =>
+            mapped.some((s) => s.id === prev) ? prev : mapped[0].id
+          )
+        }
+      })
     }
   }, [activeBusiness.id])
 

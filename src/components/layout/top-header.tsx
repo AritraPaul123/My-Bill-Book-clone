@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useLayoutStore } from "./layout-store"
 import { usePlatformStore } from "@/features/platform/hooks/use-platform-store"
+import { getOrgBranchesAction } from "@/features/platform/actions"
 import { AnimatedSearchTrigger } from "./animated-search-trigger"
 import { BusinessProfileSwitcher } from "./business-profile-switcher"
 import { Button } from "@/components/ui/button"
@@ -32,11 +33,21 @@ export function TopHeader() {
   } = useLayoutStore()
 
   const branches = usePlatformStore((s) => s.branches)
+  const hydrateFromServer = usePlatformStore((s) => s.hydrateFromServer)
   const orgBranches = React.useMemo(
     () => branches.filter((b) => b.orgId === activeBusiness.id && b.isActive),
     [branches, activeBusiness.id]
   )
   const isRetailerView = activeRole !== "main_super_admin" && activeRole !== "super_admin"
+
+  React.useEffect(() => {
+    if (!activeBusiness.id) return
+    void getOrgBranchesAction(activeBusiness.id).then((rows) => {
+      if (rows.length > 0) {
+        hydrateFromServer({ branches: rows })
+      }
+    })
+  }, [activeBusiness.id, hydrateFromServer])
 
   // Listen for PWA Install prompt
   React.useEffect(() => {
@@ -86,10 +97,10 @@ export function TopHeader() {
             Account Suspended
           </span>
         )}
-        {isRetailerView && orgBranches.length > 0 && (
+        {orgBranches.length > 0 && (
           <select
             aria-label="Active Store Branch"
-            className="hidden md:block h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground"
+            className="h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground max-w-[180px]"
             value={activeBranchId}
             onChange={(e) => setActiveBranchId(e.target.value)}
           >

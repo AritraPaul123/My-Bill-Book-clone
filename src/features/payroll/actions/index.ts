@@ -236,7 +236,11 @@ export async function reviewRegularizationAction(payload: {
   reviewNote?: string
   callerRole: string
 }): Promise<{ success: boolean; error?: string }> {
-  if (payload.callerRole !== "super_admin" && payload.callerRole !== "admin") {
+  if (
+    payload.callerRole !== "main_super_admin" &&
+    payload.callerRole !== "super_admin" &&
+    payload.callerRole !== "admin"
+  ) {
     return { success: false, error: "Only Admins can approve or reject regularization requests." }
   }
 

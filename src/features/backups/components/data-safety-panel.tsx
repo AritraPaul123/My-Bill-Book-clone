@@ -178,7 +178,7 @@ export function DataSafetyPanel({
     frequency: "daily",
     retentionDays: 30,
     pitrEnabled: true,
-    lastBackupAt: INITIAL_SNAPSHOTS[0].createdAt,
+    lastBackupAt: INITIAL_SNAPSHOTS[0]?.createdAt ?? null,
     nextBackupAt: new Date(Date.now() + 86400_000).toISOString(),
   })
 
@@ -223,7 +223,7 @@ export function DataSafetyPanel({
   const [pitrPreviewLoading, setPitrPreviewLoading] = React.useState(false)
   const [pitrPreviewItems, setPitrPreviewItems] = React.useState<FreePitrPreviewItem[] | null>(null)
   const [selectedSnapshotForPitr, setSelectedSnapshotForPitr] = React.useState<string>(
-    INITIAL_SNAPSHOTS[0].id
+    INITIAL_SNAPSHOTS[0]?.id ?? ""
   )
 
   // Hydrate persisted snapshots + shared Recycle Bin & live DB soft-deleted rows

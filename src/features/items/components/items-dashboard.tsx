@@ -87,6 +87,7 @@ export function ItemsDashboard({
   // Advanced Filtering States
   const [selectedCategory, setSelectedCategory] = React.useState<string>("all")
   const [selectedSubcategory, setSelectedSubcategory] = React.useState<string>("all")
+  const [selectedSubSubcategory, setSelectedSubSubcategory] = React.useState<string>("all")
   const [selectedItemCode, setSelectedItemCode] = React.useState<string>("")
   const [storefrontFilter, setStorefrontFilter] = React.useState<"all" | "online" | "hidden">("all")
   const [onlyLowStock, setOnlyLowStock] = React.useState<boolean>(false)
@@ -119,11 +120,14 @@ export function ItemsDashboard({
 
   const activeCategory = categories.find((c) => c.id === selectedCategory)
   const availableSubcategories = activeCategory?.children || []
+  const activeSubcategory = availableSubcategories.find((sc) => sc.id === selectedSubcategory)
+  const availableSubSubcategories = activeSubcategory?.children || []
 
   const filteredItems = React.useMemo(() => {
     return items.filter((item) => {
       if (selectedCategory !== "all" && item.categoryId !== selectedCategory) return false
       if (selectedSubcategory !== "all" && item.subcategoryId !== selectedSubcategory) return false
+      if (selectedSubSubcategory !== "all" && item.subSubcategoryId !== selectedSubSubcategory) return false
       if (
         selectedItemCode.trim() &&
         !item.itemCode.toLowerCase().includes(selectedItemCode.toLowerCase().trim())
@@ -135,7 +139,7 @@ export function ItemsDashboard({
       if (onlyLowStock && item.currentStock > item.lowStockAlert) return false
       return true
     })
-  }, [items, selectedCategory, selectedSubcategory, selectedItemCode, storefrontFilter, onlyLowStock])
+  }, [items, selectedCategory, selectedSubcategory, selectedSubSubcategory, selectedItemCode, storefrontFilter, onlyLowStock])
 
   const stockStats = React.useMemo(() => {
     const totalItems = filteredItems.length
@@ -652,7 +656,10 @@ export function ItemsDashboard({
             <select
               disabled={selectedCategory === "all"}
               value={selectedSubcategory}
-              onChange={(e) => setSelectedSubcategory(e.target.value)}
+              onChange={(e) => {
+                setSelectedSubcategory(e.target.value)
+                setSelectedSubSubcategory("all")
+              }}
               className="w-full h-8 text-xs rounded-md border border-input bg-background px-2 disabled:opacity-50"
             >
               <option value="all">All Subcategories</option>
@@ -666,7 +673,26 @@ export function ItemsDashboard({
 
           <div className="space-y-1">
             <label className="text-[11px] font-medium text-muted-foreground">
-              3. Item Code (SKU)
+              3. Sub-subcategory
+            </label>
+            <select
+              disabled={selectedSubcategory === "all"}
+              value={selectedSubSubcategory}
+              onChange={(e) => setSelectedSubSubcategory(e.target.value)}
+              className="w-full h-8 text-xs rounded-md border border-input bg-background px-2 disabled:opacity-50"
+            >
+              <option value="all">All Sub-subcategories</option>
+              {availableSubSubcategories.map((ssc) => (
+                <option key={ssc.id} value={ssc.id}>
+                  {ssc.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-muted-foreground">
+              4. Item Code (SKU)
             </label>
             <Input
               placeholder="e.g. ITM-001..."

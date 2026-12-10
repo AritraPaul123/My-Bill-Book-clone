@@ -81,7 +81,7 @@ export async function saveAutomatedBillAction(
 
     const payload = {
       org_id: orgId,
-      party_id: values.partyId ?? null,
+      party_id: values.partyId?.trim() || null,
       name: values.name,
       frequency: values.frequency,
       start_date: values.startDate,
@@ -105,7 +105,13 @@ export async function saveAutomatedBillAction(
 
     return { success: true }
   } catch (err) {
-    return { success: false, error: String(err) }
+    const msg =
+      err instanceof Error
+        ? err.message
+        : typeof err === "object" && err !== null && "message" in err
+          ? String((err as { message: unknown }).message)
+          : "Failed to save automated bill schedule."
+    return { success: false, error: msg }
   }
 }
 
@@ -122,7 +128,13 @@ export async function toggleAutomatedBillAction(
     if (error) throw error
     return { success: true }
   } catch (err) {
-    return { success: false, error: String(err) }
+    const msg =
+      err instanceof Error
+        ? err.message
+        : typeof err === "object" && err !== null && "message" in err
+          ? String((err as { message: unknown }).message)
+          : "Failed to save automated bill schedule."
+    return { success: false, error: msg }
   }
 }
 
@@ -143,6 +155,12 @@ export async function deleteAutomatedBillAction(
     if (error) throw error
     return { success: true }
   } catch (err) {
-    return { success: false, error: String(err) }
+    const msg =
+      err instanceof Error
+        ? err.message
+        : typeof err === "object" && err !== null && "message" in err
+          ? String((err as { message: unknown }).message)
+          : "Failed to save automated bill schedule."
+    return { success: false, error: msg }
   }
 }

@@ -148,3 +148,44 @@ These are specific features requested to overcome the limitations of the origina
 =============================================================
                          END OF FILE
 =============================================================
+
+
+
+
+
+1. Authentication & Organization Setup
+Sign Up & Create Business: Open /signup, register a new account, and create your first business. Verify you land on / with ₹0.00 KPIs and your business name in the top-right switcher.
+Create Additional Business: Click the top-right Business Switcher → Create New Business, submit a legal name + optional GSTIN/phone, and verify it switches cleanly.
+2. 4-Tier SaaS Hierarchy & Platform Console (/platform)
+Main Super Admin (main_super_admin):
+Open /platform → create an Area / Territory, create an Area Super Admin (assign 1 or multiple Areas), record a Subscription Payment, inspect Login & Activity Logs, and update Global Settings.
+Test Suspend / Activate on a Super Admin or Retailer.
+Area Super Admin (super_admin):
+Verify they only see Retailers in their assigned Area(s) and can Onboard New Retailer.
+3. Settings, Staff Management & Role-Based Access (/settings & /staff)
+Unlimited Users & Staff Edit: Go to Settings → Unlimited Users (or /staff → Staff Directory). Create a staff member, click Edit (available only to Super Admins & Admins), update their role/salary, and verify subordinate roles see Locked / Admin Only.
+Super Admin Visibility Toggle: As Super Admin, toggle Can See Super Admin on/off for a member and verify unauthorized members cannot see Super Admin rows.
+Invite Launchers & Onboarding (/invite/[token]):
+Click Send Invite on a staff row → test Open Email App, Open WhatsApp, Open SMS App, and Copy Invite Link.
+Open the /invite/<token> link in an Incognito window:
+New email: Prompts to Create New Password, then enters RJ Tech with the invited role.
+Existing email: Prompts to Log In with Password, then enters RJ Tech with the invited role.
+Custom Staff Categories & Multi-Branch:
+Create a custom role in Custom Staff Category Builder (verify view_purchase_price stays locked false for non-admins).
+Add a second store in Settings → Stores & Branches and switch branches from the top header.
+4. Core ERP Modules
+Items (/items): Create nested categories (Category → Subcategory → Sub-subcategory), add an item with Pack-to-Unit conversion (1 Box = 10 PCS), test Bulk Add Items, and verify purchase_price is null/hidden for non-admin roles.
+Parties (/parties): Add Customers & Suppliers with multiple phone numbers, view their Party Ledger, and test credit limit warnings.
+Sales (/sales) & POS (/pos): Create a GST Sales Invoice (CGST/SGST or IGST), Quotation, Delivery Challan, and Sales Return. Test 80mm Thermal Print, A4 PDF, and WhatsApp Share. Test fast barcode/counter checkout in /pos.
+Purchases (/purchases): Create a Purchase Bill using pack units (verify stock increments in base units) and test Purchase Returns.
+Online Orders (/online-orders) & Storefront (/store/[slug]): Enable your Storefront in Settings, open /store/<slug>, place an order, and assign/update delivery status as Delivery Boy.
+Expenses (/expenses), Cash & Bank (/cash-bank), Automated Bills (/automated-bills): Add bank accounts, record expenses (with GST ITC), manage cheques, and create recurring bills.
+Reports (/reports) & Accounting (/accounting): Check GSTR-1, GSTR-3B, Profit & Loss, Balance Sheet, Trial Balance, and FY Carry-Forward; test CSV/Excel/PDF exports.
+Staff Attendance & Payroll (/staff): Test Geo Check-In / Out, fallback regularization approvals, shift/holiday rules, and Automated Payroll (Payslip PDF, NEFT CSV, WhatsApp salary receipt).
+E-Invoicing (/e-invoicing), SMS Marketing (/marketing), Business Tools (/tools): Test IRN/QR generation, campaign sending, and CSV import templates.
+5. Universal Recycle Bin & Data Safety (/settings → Data Safety & Backups)
+Soft-delete an Item, Category, Party, Sales Invoice, Purchase Bill, Expense, Cheque, Automated Bill, or Staff Member.
+Open the Recycle Bin in that module (or Settings → Data Safety & Backups), click Restore, and verify the record and its stock/ledger balance are restored cleanly.
+Create a Manual Backup Snapshot and verify SHA-256 integrity.
+6. Top Header Utilities
+Press Cmd/Ctrl + K (Universal Search), check Announcements, Share a Suggestion, Live Support Chat, and PWA Install (/offline fallback).

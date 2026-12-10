@@ -554,6 +554,9 @@ function RecordExpenseModal({
                 {...form.register("accountId")}
                 className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               >
+                {accounts.length === 0 && (
+                  <option value="">No accounts yet — add one in Cash &amp; Bank</option>
+                )}
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.accountName} ({formatINR(a.currentBalance)})

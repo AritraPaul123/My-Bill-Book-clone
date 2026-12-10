@@ -31,7 +31,7 @@ export const OrganizationSettingsSchema = z.object({
 export const InviteStaffSchema = z.object({
   fullName: z.string().min(2, "Full name is required"),
   email: z.string().email("Valid email is required"),
-  phone: z.string().min(10, "Phone number required"),
+  phone: z.string().trim().optional().default(""),
   role: z.enum([
     "main_super_admin",
     "super_admin",
